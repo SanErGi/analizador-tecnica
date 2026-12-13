@@ -987,6 +987,77 @@ function renderResults() {
   render3D();
 }
 
+// ---------- Maniquí 3D ----------
+// Extremidades con grosor real (en metros), articulaciones, tronco, cabeza con visera, pies y barra con discos
+const LIMBS3 = [[11,13,.052,.042],[13,15,.042,.031],[12,14,.052,.042],[14,16,.042,.031],[23,25,.088,.058],[25,27,.058,.04],[24,26,.088,.058],[26,28,.058,.04]];
+const JOINTS3 = [[11,.056],[12,.056],[13,.044],[14,.044],[15,.033],[16,.033],[23,.075],[24,.075],[25,.06],[26,.06],[27,.043],[28,.043]];
+function makeFigure3(THREE, scene) {
+  const M = (o) => new THREE.MeshPhysicalMaterial({ roughness: .38, metalness: .02, clearcoat: .55, clearcoatRoughness: .35, ...o });
+  const mats = { body: M({ color: 0xdfe7f0 }), joint: M({ color: 0x8ea3ba, roughness: .5 }), visor: M({ color: 0x0d1b2c, roughness: .12, clearcoat: 1, metalness: .3 }),
+    s1: M({ color: 0xff7a1a, emissive: 0x7a2c00, emissiveIntensity: .7 }), s2: M({ color: 0xe5484d, emissive: 0x6b0f12, emissiveIntensity: .7 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0xcfd6de, metalness: .9, roughness: .28 }), plate: new THREE.MeshStandardMaterial({ color: 0x18212c, roughness: .55, metalness: .2, transparent: true, opacity: .62, depthWrite: false }),
+    rim: new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: .4, emissive: 0x401800 }), bench: new THREE.MeshStandardMaterial({ color: 0x24364b, roughness: .7 }) };
+  const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; scene.add(m); return m; };
+  const sph = new THREE.SphereGeometry(1, 28, 20);
+  const limbs = LIMBS3.map(([a, b, r0, r1]) => { const g = new THREE.CylinderGeometry(r1, r0, 1, 20, 1, true); g.rotateX(Math.PI / 2); return add(g, mats.body); });
+  const joints = JOINTS3.map(([i, r]) => { const m = add(sph, mats.joint); m.scale.setScalar(r); return m; });
+  const pelvis = add(sph, mats.body), chest = add(sph, mats.body), belly = add(new THREE.CylinderGeometry(1, 1, 1, 24), mats.body);
+  const neck = add(new THREE.CylinderGeometry(.042, .05, 1, 16), mats.body), head = add(sph, mats.body), visor = add(sph, mats.visor);
+  const hands = [0, 1].map(() => { const m = add(sph, mats.body); m.scale.set(.034, .045, .03); return m; });
+  const feetGeo = new THREE.BoxGeometry(1, 1, 1); feetGeo.translate(0, 0, 0);
+  const feet = [0, 1].map(() => add(feetGeo, mats.body));
+  // Barra olímpica: 2,2 m, discos de 45 cm con canto naranja
+  const bar = new THREE.Group(); scene.add(bar);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.014, .014, 2.2, 16), mats.steel); shaft.rotation.z = Math.PI / 2; shaft.castShadow = true; bar.add(shaft);
+  for (const s of [-1, 1]) {
+    for (const [off, r, w] of [[.7, .225, .055], [.765, .2, .045]]) {
+      const plate = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 40), mats.plate); plate.rotation.z = Math.PI / 2; plate.position.x = s * off; plate.castShadow = true; bar.add(plate);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(r - .004, .006, 8, 48), mats.rim); rim.rotation.y = Math.PI / 2; rim.position.x = s * (off + w / 2); bar.add(rim);
+    }
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, .04, 16), mats.steel); collar.rotation.z = Math.PI / 2; collar.position.x = s * .655; bar.add(collar);
+  }
+  // Banco (solo press de banca)
+  const bench = new THREE.Group(); scene.add(bench);
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(.3, .07, 1.15), mats.bench); pad.castShadow = pad.receiveShadow = true; bench.add(pad);
+  for (const z of [-.45, .45]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(.06, 1, .06), mats.steel); leg.position.z = z; leg.name = 'leg'; bench.add(leg); }
+  return { mats, limbs, joints, pelvis, chest, belly, neck, head, visor, hands, feet, bar, bench };
+}
+// Orienta un objeto con su eje Y a lo largo de 'y' y su eje X lo más parecido a 'x'
+function basis3(THREE, o, x, y) {
+  const Y = y.clone().normalize(), X = x.clone().sub(Y.clone().multiplyScalar(x.dot(Y))).normalize(), Z = new THREE.Vector3().crossVectors(X, Y);
+  o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z)); return Z;
+}
+function poseFigure3(p, hot) {
+  const { THREE } = T3, F = T3.fig, V = () => new THREE.Vector3();
+  const matFor = sev => sev === 2 ? F.mats.s2 : sev === 1 ? F.mats.s1 : F.mats.body;
+  LIMBS3.forEach(([a, b], i) => { const m = F.limbs[i], A = p[a], B = p[b]; m.position.copy(A).add(B).multiplyScalar(.5); m.scale.set(1, 1, A.distanceTo(B)); m.lookAt(B); m.material = matFor(hot.get(a + '-' + b)); });
+  JOINTS3.forEach(([i], k) => F.joints[k].position.copy(p[i]));
+  const mS = V().addVectors(p[11], p[12]).multiplyScalar(.5), mH = V().addVectors(p[23], p[24]).multiplyScalar(.5), spine = V().subVectors(mS, mH), sl = spine.length();
+  const shW = p[11].distanceTo(p[12]), hipW = p[23].distanceTo(p[24]), trunkMat = matFor(Math.max(hot.get('11-23') || 0, hot.get('12-24') || 0));
+  const pc = mH.clone().addScaledVector(spine, .06);
+  F.pelvis.position.copy(pc); basis3(THREE, F.pelvis, V().subVectors(p[24], p[23]), spine); F.pelvis.scale.set(hipW / 2 + .06, .12, .1); F.pelvis.material = trunkMat;
+  const cc = mS.clone().addScaledVector(spine, -.3);
+  F.chest.position.copy(cc); basis3(THREE, F.chest, V().subVectors(p[12], p[11]), spine); F.chest.scale.set(shW / 2 + .02, sl * .34, .1); F.chest.material = trunkMat;
+  F.belly.position.copy(pc).add(cc).multiplyScalar(.5); basis3(THREE, F.belly, V().subVectors(p[12], p[11]).add(V().subVectors(p[24], p[23])), V().subVectors(cc, pc)); F.belly.scale.set(Math.min(shW, hipW) / 2 + .03, pc.distanceTo(cc), .095); F.belly.material = trunkMat;
+  // Cabeza: entre las orejas, algo hacia la nariz; la visera mira hacia la nariz
+  const ears = V().addVectors(p[7], p[8]).multiplyScalar(.5), hc = ears.clone().lerp(p[0], .25), up = V().subVectors(hc, mS);
+  const neckTop = mS.clone().lerp(hc, .62);
+  F.neck.position.copy(mS).add(neckTop).multiplyScalar(.5); basis3(THREE, F.neck, V().subVectors(p[12], p[11]), V().subVectors(neckTop, mS)); F.neck.scale.set(1, mS.distanceTo(neckTop), 1);
+  F.head.position.copy(hc).addScaledVector(up.clone().normalize(), .02);
+  const fwd = V().subVectors(p[0], ears), side = V().subVectors(p[8], p[7]);
+  const Z = basis3(THREE, F.head, side, up); if (Z.dot(fwd) < 0) { F.head.rotateY(Math.PI); }
+  F.head.scale.set(.082, .108, .096);
+  F.visor.position.copy(F.head.position).addScaledVector(fwd.clone().normalize(), .068).addScaledVector(up.clone().normalize(), .012); F.visor.quaternion.copy(F.head.quaternion); F.visor.scale.set(.068, .036, .048);
+  // Manos y pies
+  [[15, 19, 17], [16, 20, 18]].forEach(([w, i1, i2], k) => { const h = F.hands[k]; h.position.copy(p[w]).lerp(V().addVectors(p[i1], p[i2]).multiplyScalar(.5), .55); basis3(THREE, h, V().subVectors(p[i1], p[i2]), V().subVectors(h.position, p[w])); });
+  [[29, 31, 27], [30, 32, 28]].forEach(([he, to, an], k) => { const f = F.feet[k], H = p[he], T = p[to]; f.position.copy(H).add(T).multiplyScalar(.5); f.position.y = Math.max(.03, f.position.y); f.scale.set(.085, .06, H.distanceTo(T) + .05); f.lookAt(T.x, f.position.y, T.z); f.material = matFor(hot.get(he + '-' + to)); });
+  // Barra: en la espalda en la sentadilla, en las manos en los demás
+  let c, dir;
+  if (ex === 'squat') { dir = V().subVectors(p[12], p[11]); const back = fwd.clone().setY(0).normalize().multiplyScalar(-.06); c = mS.clone().add(back).add(V().set(0, .015, 0)); }
+  else { dir = V().subVectors(p[16], p[15]); if (dir.length() < .15) dir = V().subVectors(p[12], p[11]); c = F.hands[0].position.clone().add(F.hands[1].position).multiplyScalar(.5); }
+  F.bar.position.copy(c); dir.y = 0; F.bar.quaternion.setFromUnitVectors(V().set(1, 0, 0), dir.normalize());
+}
+
 // ---------- Visor 3D ----------
 const T3URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/';
 let T3 = null;
@@ -1007,17 +1078,21 @@ async function render3D() {
       const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b1726);
       const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 50);
       const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
-      scene.add(new THREE.HemisphereLight(0xffffff, 0x223344, 2.2));
-      const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(2, 4, 3); scene.add(dl);
-      const grid = new THREE.GridHelper(4, 16, 0x4fb3e8, 0x23405f); scene.add(grid);
-      const mats = { ok: new THREE.MeshStandardMaterial({ color: 0xe8f0f8, roughness: .5 }), far: new THREE.MeshStandardMaterial({ color: 0x7d97b3, roughness: .6 }), joint: new THREE.MeshStandardMaterial({ color: 0x4fb3e8 }), s1: new THREE.MeshStandardMaterial({ color: 0xff7a1a }), s2: new THREE.MeshStandardMaterial({ color: 0xe5484d }), head: new THREE.MeshStandardMaterial({ color: 0xe8f0f8, roughness: .4 }) };
-      const cyl = new THREE.CylinderGeometry(1, 1, 1, 12), sph = new THREE.SphereGeometry(1, 16, 12);
-      const bones = BONES3.map(() => { const m = new THREE.Mesh(cyl, mats.ok); scene.add(m); return m; });
-      const joints = [11,12,13,14,15,16,23,24,25,26,27,28].map(i => { const m = new THREE.Mesh(sph, mats.joint); m.scale.setScalar(0.028); scene.add(m); return [i, m]; });
-      const head = new THREE.Mesh(sph, mats.head); head.scale.setScalar(0.1); scene.add(head);
+      renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+      scene.fog = new THREE.Fog(0x0b1726, 5, 11);
+      scene.add(new THREE.HemisphereLight(0xdfefff, 0x1a2a3c, 1.6));
+      const dl = new THREE.DirectionalLight(0xffffff, 2.4); dl.position.set(1.6, 4, 2.2); dl.castShadow = true;
+      dl.shadow.mapSize.set(1024, 1024); Object.assign(dl.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: .5, far: 10 }); dl.shadow.bias = -0.0005; dl.shadow.radius = 4; scene.add(dl); scene.add(dl.target);
+      const rimL = new THREE.DirectionalLight(0x4fb3e8, 1.4); rimL.position.set(-2.5, 2, -3); scene.add(rimL);
+      // Suelo: tarima circular con sombra y rejilla suave
+      const floorM = new THREE.Mesh(new THREE.CircleGeometry(2.2, 64), new THREE.MeshStandardMaterial({ color: 0x132840, roughness: .9 })); floorM.rotation.x = -Math.PI / 2; floorM.receiveShadow = true; scene.add(floorM);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(2.17, 2.2, 96), new THREE.MeshBasicMaterial({ color: 0x4fb3e8, transparent: true, opacity: .6 })); ring.rotation.x = -Math.PI / 2; ring.position.y = .001; scene.add(ring);
+      const grid = new THREE.GridHelper(4.4, 22, 0x2c5a82, 0x1d3a58); grid.material.transparent = true; grid.material.opacity = .45; grid.position.y = .002; scene.add(grid);
+      const fig = makeFigure3(THREE, scene);
       // Trayectoria de la barra/manos (línea) para ver el recorrido
       const pathGeo = new THREE.BufferGeometry(), path = new THREE.Line(pathGeo, new THREE.LineBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: .7 })); scene.add(path);
-      T3 = { THREE, renderer, scene, camera, controls, grid, mats, bones, joints, head, path, pathGeo, t: 0, playing: false, last: 0, visible: true };
+      T3 = { THREE, renderer, scene, camera, controls, grid, floorM, ring, dl, fig, path, pathGeo, t: 0, playing: false, last: 0, visible: true };
       const ro = new ResizeObserver(() => { const w = box.clientWidth, h = box.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); });
       ro.observe(box);
       const io = new IntersectionObserver(es => { T3.visible = es[0].isIntersecting; }); io.observe(box);
@@ -1044,21 +1119,41 @@ function build3() {
   const sm = raw.map((_, k) => { const out = []; for (let j = 0; j < 33; j++) { let x = 0, y = 0, z = 0, c = 0; for (let d = -2; d <= 2; d++) { const q = raw[k + d]; if (!q) continue; x += q[j][0]; y += q[j][1]; z += q[j][2]; c++; } out.push(new THREE.Vector3(x / c, -y / c, -z / c)); } return out; });
   // Suelo: punto más bajo de los pies
   let floor = Infinity; for (const p of sm) for (const j of [27, 28, 29, 30, 31, 32]) floor = Math.min(floor, p[j].y);
+  // En el press de banca los pies casi no se ven: se apoya el tronco sobre un banco de 45 cm
+  if (ex === 'bench') { let low = Infinity; for (const p of sm) for (const j of [11, 12, 23, 24]) low = Math.min(low, p[j].y); floor = low - .5; }
   for (const p of sm) for (const v of p) v.y -= floor;
+  // Ejes del cuerpo (para las vistas): derecha-izquierda (hombros) y hacia delante (nariz)
+  const R3 = new THREE.Vector3(), F3 = new THREE.Vector3();
+  for (const p of sm) { R3.add(p[11]).sub(p[12]); F3.add(p[0]).sub(p[7].clone().add(p[8]).multiplyScalar(.5)); }
+  R3.y = 0; R3.normalize(); F3.y = 0; if (F3.length() < 1e-6) F3.set(0, 0, 1); F3.normalize();
+  F3.sub(R3.clone().multiplyScalar(F3.dot(R3))); if (F3.length() < 1e-3) F3.set(-R3.z, 0, R3.x); F3.normalize();
+  T3.R = R3; T3.F = F3;
   T3.seq = sm; T3.times = idx.map(i => frames[i].t); T3.fidx = idx; T3.dur = T3.times[T3.times.length - 1] || 1;
   // Recorrido de las manos (media de las dos muñecas) durante todo el vídeo
   const pts = sm.map(p => p[15].clone().add(p[16]).multiplyScalar(0.5)); T3.pathGeo.dispose(); T3.pathGeo = T3.path.geometry = new T3.THREE.BufferGeometry().setFromPoints(pts);
-  T3.grid.position.y = 0;
   // Centro de la escena
   const c = new THREE.Vector3(); let n = 0; for (const p of sm) for (const j of [11, 12, 23, 24]) { c.add(p[j]); n++; } c.multiplyScalar(1 / n); T3.center = c;
+  for (const o of [T3.floorM, T3.ring, T3.grid]) { o.position.x = c.x; o.position.z = c.z; }
+  T3.dl.position.set(c.x + 1.6, 4, c.z + 2.2); T3.dl.target.position.set(c.x, 0, c.z);
+  // Banco en el press: debajo del tronco, a lo largo de la espalda
+  const B = T3.fig.bench; B.visible = ex === 'bench'; T3.fig.bar.visible = true;
+  if (B.visible) {
+    const mid = new THREE.Vector3(), dirB = new THREE.Vector3(); let low = Infinity;
+    for (const p of sm) { mid.add(p[11]).add(p[12]).add(p[23]).add(p[24]); dirB.add(p[11]).add(p[12]).sub(p[23]).sub(p[24]); for (const j of [11, 12, 23, 24]) low = Math.min(low, p[j].y); }
+    mid.multiplyScalar(1 / (4 * sm.length)); dirB.y = 0;
+    const top = low - .08;
+    B.position.set(mid.x, top - .035, mid.z); B.rotation.set(0, Math.atan2(dirB.x, dirB.z), 0);
+    for (const l of B.children.filter(o => o.name === 'leg')) { l.scale.y = top - .07; l.position.y = -(top - .07) / 2 - .035; }
+  }
   $('t3reps').innerHTML = result && result.reps.length ? result.reps.map((r, k) => `<button class="chip" data-k="${k}">Rep ${k + 1}${r.issues.length ? ' · ' + esc(r.issues[0].title) : ''}</button>`).join('') : '';
   view3('persp'); pose3(result && result.reps.length ? (result.reps[0].issues.length ? result.reps[0].issues[0].t : result.reps[0].tTurn) : 0);
 }
 function view3(v) {
-  const { camera, controls, THREE } = T3, c = T3.center, f = frames.find(x => x.f) && frames.find(x => x.f).f, d = camera.aspect < 1 ? 3.1 : 2.3;
-  const dir = { side: [1, 0.15, 0], front: [0, 0.15, 1], top: [0.01, 1, 0.01], persp: [0.8, 0.45, 0.9] }[v];
-  const n = Math.hypot(dir[0], dir[1], dir[2]);
-  camera.position.set(c.x + dir[0] / n * d, c.y + dir[1] / n * d, c.z + dir[2] / n * d); controls.target.copy(c); controls.update();
+  const { camera, controls, THREE } = T3, c = T3.center, f = frames.find(x => x.f) && frames.find(x => x.f).f, d = camera.aspect < 1 ? 4.2 : 3.1;
+  // Vistas respecto al cuerpo: de lado = mirando el costado, de frente = mirando la cara
+  const R = T3.R, F = T3.F, w = { side: [1, 0, .15], front: [0, 1, .15], top: [.01, .01, 1], persp: [.8, .9, .45] }[v];
+  const dir = new THREE.Vector3().addScaledVector(R, w[0]).addScaledVector(F, w[1]).add(new THREE.Vector3(0, w[2], 0)).normalize();
+  camera.position.copy(c).addScaledVector(dir, d); controls.target.copy(c); controls.update();
   for (const b of $('t3views').children) b.setAttribute('aria-pressed', b.dataset.v === v);
 }
 function pose3(t) {
@@ -1072,16 +1167,7 @@ function pose3(t) {
   const f = frames[fi].f, side = f ? SIDES[f.side] : SIDES.izquierdo, other = SIDES[f ? OTHER[f.side] : 'derecho'];
   const hot = new Map();
   for (const x of iss) { const spec = FIG[x.code]; if (!spec) continue; for (const [a, b] of spec.segs) { hot.set(side[a] + '-' + side[b], x.sev); hot.set(side[b] + '-' + side[a], x.sev); if (spec.both) { hot.set(other[a] + '-' + other[b], x.sev); hot.set(other[b] + '-' + other[a], x.sev); } } }
-  const farSet = new Set(Object.values(other));
-  const up = new THREE.Vector3(0, 1, 0);
-  BONES3.forEach(([a, b], i) => {
-    const m = T3.bones[i], A = p[a], B = p[b], len = A.distanceTo(B);
-    m.position.copy(A).add(B).multiplyScalar(0.5); m.scale.set(0.022, len, 0.022);
-    m.quaternion.setFromUnitVectors(up, B.clone().sub(A).normalize());
-    const sev = hot.get(a + '-' + b); m.material = sev === 2 ? T3.mats.s2 : sev === 1 ? T3.mats.s1 : (farSet.has(a) && farSet.has(b) && !(ex === 'bench' && f && f.frontal) ? T3.mats.far : T3.mats.ok);
-  });
-  for (const [i, m] of T3.joints) m.position.copy(p[i]);
-  const ear = p[7].clone().add(p[8]).multiplyScalar(0.5); T3.head.position.copy(ear.lerp(p[0], 0.35));
+  poseFigure3(p, hot);
   $('t3time').value = Math.round(t / T3.dur * 1000);
   $('t3label').textContent = t.toFixed(1).replace('.', ',') + ' s';
   if (video.getAttribute('src') && video.paused && Math.abs(video.currentTime - t) > 0.05 && !busy) video.currentTime = t;
@@ -1120,6 +1206,7 @@ function stickFor(x) {
   return stickSVG(frames[x.idx].lm, frames[x.idx].f, x);
 }
 
+let figN = 0;
 function stickSVG(lm, f, x) {
   const W = canvas.width || 1, H = canvas.height || 1, side = f ? f.side : 'izquierdo';
   const S = SIDES[side], O = SIDES[OTHER[side]];
@@ -1128,53 +1215,100 @@ function stickSVG(lm, f, x) {
   const upper = ex === 'bench' && f && f.frontal;
   const use = (upper ? [0, 11, 12, 13, 14, 15, 16] : [0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]).filter(i => pts[i].v > 0.2);
   const xs = use.map(i => pts[i].x), ys = use.map(i => pts[i].y);
+  if (upper) { const sw = Math.hypot(pts[11].x - pts[12].x, pts[11].y - pts[12].y) * 1.25; for (const i of [15, 16]) { xs.push(pts[i].x - .55 * sw, pts[i].x + .55 * sw); ys.push(pts[i].y - .5 * sw, pts[i].y + .5 * sw); } }
   let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const bh = y1 - y0, bw = x1 - x0, m = Math.max(bh, bw) * 0.14;
-  x0 -= m; x1 += m; y0 -= m * 1.6; y1 += m * 0.6;
+  const bh = y1 - y0, bw = x1 - x0, m = Math.max(bh, bw) * 0.2;
+  x0 -= m; x1 += m; y0 -= m * 1.4; y1 += m * 0.7;
   const VW = 150, VH = 180, k = Math.min(VW / (x1 - x0), VH / (y1 - y0)), ox = (VW - (x1 - x0) * k) / 2, oy = (VH - (y1 - y0) * k) / 2;
   const P = i => ({ x: ox + (pts[i].x - x0) * k, y: oy + (pts[i].y - y0) * k });
   const spec = (x && FIG[x.code]) || { segs: [], guide: 'none' };
-  const bad = x ? (x.sev === 2 ? '#e5484d' : '#ff7a1a') : '#4fb3e8';
+  const badCol = x ? (x.sev === 2 ? '#e5484d' : '#ff7a1a') : '#4fb3e8';
   const isBad = (a, b) => spec.segs.some(([p, q]) => (S[p] === a && S[q] === b) || (S[p] === b && S[q] === a) || (spec.both && ((O[p] === a && O[q] === b) || (O[p] === b && O[q] === a))));
-  const L = (a, b, col, w, dash) => { const A = P(a), B = P(b); return `<line x1="${A.x.toFixed(1)}" y1="${A.y.toFixed(1)}" x2="${B.x.toFixed(1)}" y2="${B.y.toFixed(1)}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"${dash ? ' stroke-dasharray="4 4"' : ''}/>`; };
+  const id = 'fg' + (++figN), n1 = v => v.toFixed(1);
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  // Pieza con forma de cápsula que se estrecha (como un maniquí)
+  const limb = (A, B, rA, rB, fill, extra = '') => {
+    const L = dist(A, B) || 1e-3, tx = (B.x - A.x) / L, ty = (B.y - A.y) / L, nx = -ty, ny = tx, c = 1.333;
+    const a1 = [A.x + nx * rA, A.y + ny * rA], b1 = [B.x + nx * rB, B.y + ny * rB], b2 = [B.x - nx * rB, B.y - ny * rB], a2 = [A.x - nx * rA, A.y - ny * rA];
+    const d = `M${n1(a1[0])} ${n1(a1[1])}L${n1(b1[0])} ${n1(b1[1])}C${n1(b1[0] + tx * rB * c)} ${n1(b1[1] + ty * rB * c)} ${n1(b2[0] + tx * rB * c)} ${n1(b2[1] + ty * rB * c)} ${n1(b2[0])} ${n1(b2[1])}L${n1(a2[0])} ${n1(a2[1])}C${n1(a2[0] - tx * rA * c)} ${n1(a2[1] - ty * rA * c)} ${n1(a1[0] - tx * rA * c)} ${n1(a1[1] - ty * rA * c)} ${n1(a1[0])} ${n1(a1[1])}Z`;
+    return `<path d="${d}" fill="${fill}" stroke="#0b1726" stroke-width=".8" stroke-opacity=".55"${extra}/>`;
+  };
+  const NEAR = `url(#${id}b)`, FAR = `url(#${id}f)`, BAD = `url(#${id}r)`, GLOW = ` filter="url(#${id}g)"`;
+  const part = (a, b, rA, rB, base) => isBad(a, b) ? limb(P(a), P(b), rA, rB, BAD, GLOW) : limb(P(a), P(b), rA, rB, base);
+  const dot = (q, r, col) => `<circle cx="${n1(q.x)}" cy="${n1(q.y)}" r="${n1(r)}" fill="${col}"/>`;
+  const plate = (c, r) => `<circle cx="${n1(c.x)}" cy="${n1(c.y)}" r="${n1(r)}" fill="#18212c" fill-opacity=".82" stroke="#ff7a1a" stroke-width="1.6"/><circle cx="${n1(c.x)}" cy="${n1(c.y)}" r="${n1(r * .72)}" fill="none" stroke="#2c3b4d" stroke-width="1.2"/><circle cx="${n1(c.x)}" cy="${n1(c.y)}" r="${n1(Math.max(2, r * .12))}" fill="#cfd6de"/>`;
+  const defs = `<defs><radialGradient id="${id}k" cx=".5" cy=".45" r=".7"><stop offset="0" stop-color="#16304d"/><stop offset="1" stop-color="#0b1726"/></radialGradient>
+<linearGradient id="${id}b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6f9fc"/><stop offset="1" stop-color="#bccbdb"/></linearGradient>
+<linearGradient id="${id}f" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d87a3"/><stop offset="1" stop-color="#3f5873"/></linearGradient>
+<linearGradient id="${id}r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${badCol}" stop-opacity=".85"/><stop offset="1" stop-color="${badCol}"/></linearGradient>
+<filter id="${id}g" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur in="SourceAlpha" stdDeviation="2.6"/><feFlood flood-color="${badCol}" flood-opacity=".75"/><feComposite operator="in" in2="SourceAlpha"/><feGaussianBlur stdDeviation="2.4"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><rect width="${VW}" height="${VH}" fill="url(#${id}k)"/>`;
   let g = '';
-  // guía
-  const gl = (x1_, y1_, x2_, y2_) => `<line x1="${x1_.toFixed(1)}" y1="${y1_.toFixed(1)}" x2="${x2_.toFixed(1)}" y2="${y2_.toFixed(1)}" stroke="#ffffff" stroke-opacity=".55" stroke-width="1.5" stroke-dasharray="5 4"/>`;
-  const hip = P(S.hip), kn = P(S.kn), toe = P(S.toe), an = P(S.an), heel = P(S.heel);
-  if (spec.guide === 'kneeLevel') g += gl(4, kn.y, VW - 4, kn.y);
-  if (spec.guide === 'vertical') g += gl(hip.x, hip.y, hip.x, 6);
-  if (spec.guide === 'horizontal') g += gl(4, hip.y, VW - 4, hip.y);
-  if (spec.guide === 'toeVertical') g += gl(toe.x, toe.y, toe.x, Math.max(6, kn.y - 25));
-  if (spec.guide === 'midfoot') { const mx = (an.x + toe.x) / 2; g += gl(mx, an.y, mx, 6); }
-  if (spec.guide === 'barLevel') { const a = P(S.wr), b = P(O.wr), y = Math.min(a.y, b.y); g += gl(4, y, VW - 4, y); }
-  if (spec.guide === 'floor') g += gl(4, Math.max(toe.y, an.y) + 2, VW - 4, Math.max(toe.y, an.y) + 2);
-  if (upper) {
-    // Vista desde detrás del banco: barra, hombros y los dos brazos
-    const wa = P(S.wr), wb = P(O.wr);
-    g += `<line x1="${(Math.min(wa.x, wb.x) - 14).toFixed(1)}" y1="${wa.y.toFixed(1)}" x2="${(Math.max(wa.x, wb.x) + 14).toFixed(1)}" y2="${wb.y.toFixed(1)}" stroke="#9fb2c6" stroke-width="3" stroke-linecap="round"/>`;
-    g += L(S.sh, O.sh, '#e8f0f8', 4.5);
-    for (const Z of [S, O]) { g += L(Z.sh, Z.el, isBad(Z.sh, Z.el) ? bad : '#e8f0f8', isBad(Z.sh, Z.el) ? 6 : 4.5) + L(Z.el, Z.wr, isBad(Z.el, Z.wr) ? bad : '#e8f0f8', isBad(Z.el, Z.wr) ? 6 : 4.5); }
-    const sa = P(S.sh), sb = P(O.sh), hx = (sa.x + sb.x) / 2, hy = (sa.y + sb.y) / 2, rr = Math.hypot(sa.x - sb.x, sa.y - sb.y) * 0.22;
-    g += `<circle cx="${hx.toFixed(1)}" cy="${(hy + rr * 0.9).toFixed(1)}" r="${rr.toFixed(1)}" fill="#e8f0f8"/>`;
-    for (const Z of [S, O]) for (const j of ['sh', 'el', 'wr']) { const q = P(Z[j]); g += `<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="3.5" fill="#4fb3e8"/>`; }
-    const label = spec.note ? esc(spec.note) : 'Tu postura';
-    return `<svg class="fig" viewBox="0 0 ${VW} ${VH}" role="img" aria-label="${label}"><title>${label}</title>${g}</svg>`;
-  }
-  // lado lejano, tenue
-  const far = [['sh', 'el'], ['el', 'wr'], ['hip', 'kn'], ['kn', 'an'], ['an', 'heel'], ['heel', 'toe'], ['an', 'toe']];
-  for (const [a, b] of far) if (pts[O[a]].v > 0.3 && pts[O[b]].v > 0.3) g += L(O[a], O[b], isBad(O[a], O[b]) ? bad : '#5d7894', 3);
-  g += L(S.sh, O.sh, '#5d7894', 3) + L(S.hip, O.hip, '#5d7894', 3);
-  // lado cercano
-  const near = [['sh', 'hip'], ['sh', 'el'], ['el', 'wr'], ['hip', 'kn'], ['kn', 'an'], ['an', 'heel'], ['heel', 'toe'], ['an', 'toe']];
-  for (const [a, b] of near) g += L(S[a], S[b], isBad(S[a], S[b]) ? bad : '#e8f0f8', isBad(S[a], S[b]) ? 6 : 4.5);
-  // cabeza
-  const hd = pts[S.ear].v > 0.3 ? P(S.ear) : P(0), shp = P(S.sh), r = Math.max(6, Math.hypot(hd.x - shp.x, hd.y - shp.y) * 0.42);
-  g += `<line x1="${shp.x.toFixed(1)}" y1="${shp.y.toFixed(1)}" x2="${hd.x.toFixed(1)}" y2="${hd.y.toFixed(1)}" stroke="#e8f0f8" stroke-width="4" stroke-linecap="round"/><circle cx="${hd.x.toFixed(1)}" cy="${hd.y.toFixed(1)}" r="${r.toFixed(1)}" fill="#e8f0f8"/>`;
-  // articulaciones
-  for (const j of ['sh', 'el', 'wr', 'hip', 'kn', 'an']) { const q = P(S[j]); const hot = spec.segs.some(s => s.includes(j)); g += `<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="${hot ? 4.5 : 3}" fill="${hot ? bad : '#4fb3e8'}"/>`; }
-  if (x && x.code === 'depth') g += `<circle cx="${hip.x.toFixed(1)}" cy="${hip.y.toFixed(1)}" r="6" fill="none" stroke="${bad}" stroke-width="2.5"/>`;
+  // guías
+  const gl = (x1_, y1_, x2_, y2_) => `<line x1="${n1(x1_)}" y1="${n1(y1_)}" x2="${n1(x2_)}" y2="${n1(y2_)}" stroke="#ffffff" stroke-opacity=".6" stroke-width="1.4" stroke-dasharray="5 4"/>`;
+  const hip = P(S.hip), kn = P(S.kn), toe = P(S.toe), an = P(S.an), heel = P(S.heel), sh = P(S.sh);
+  let guide = '';
+  if (spec.guide === 'kneeLevel') guide += gl(4, kn.y, VW - 4, kn.y);
+  if (spec.guide === 'vertical') guide += gl(hip.x, hip.y, hip.x, 6);
+  if (spec.guide === 'horizontal') guide += gl(4, hip.y, VW - 4, hip.y);
+  if (spec.guide === 'toeVertical') guide += gl(toe.x, toe.y, toe.x, Math.max(6, kn.y - 25));
+  if (spec.guide === 'midfoot') { const mx = (an.x + toe.x) / 2; guide += gl(mx, an.y, mx, 6); }
+  if (spec.guide === 'barLevel') { const a = P(S.wr), b = P(O.wr), y = Math.min(a.y, b.y); guide += gl(4, y, VW - 4, y); }
+  if (spec.guide === 'floor') guide += gl(4, Math.max(toe.y, an.y) + 3, VW - 4, Math.max(toe.y, an.y) + 3);
   const label = spec.note ? esc(spec.note) : 'Tu postura';
-  return `<svg class="fig" viewBox="0 0 ${VW} ${VH}" role="img" aria-label="${label}"><title>${label}</title>${g}</svg>`;
+  const wrap = body => `<svg class="fig" viewBox="0 0 ${VW} ${VH}" role="img" aria-label="${label}"><title>${label}</title>${defs}${body}</svg>`;
+  if (upper) {
+    // Vista desde detrás del banco: espalda, brazos, cabeza y barra con discos
+    const sa = P(S.sh), sb = P(O.sh), u = dist(sa, sb) * 1.25, wa = P(S.wr), wb = P(O.wr);
+    const L = wa.x < wb.x ? wa : wb, R = wa.x < wb.x ? wb : wa;
+    const barY = (wa.y + wb.y) / 2;
+    g += `<line x1="${n1(L.x - .5 * u)}" y1="${n1(L.y)}" x2="${n1(R.x + .5 * u)}" y2="${n1(R.y)}" stroke="#cfd6de" stroke-width="${n1(Math.max(2, .05 * u))}" stroke-linecap="round"/>`;
+    for (const [q, s] of [[L, -1], [R, 1]]) { const px = q.x + s * .42 * u, h = .9 * u, w = .14 * u; g += `<rect x="${n1(px - w / 2)}" y="${n1(q.y - h / 2)}" width="${n1(w)}" height="${n1(h)}" rx="${n1(w * .3)}" fill="#18212c" stroke="#ff7a1a" stroke-width="1.4"/>`; }
+    // espalda (trapecio hacia abajo)
+    const mx = (sa.x + sb.x) / 2, my = (sa.y + sb.y) / 2, dn = .55 * u;
+    g += `<path d="M${n1(sa.x)} ${n1(sa.y)}Q${n1(mx)} ${n1(my - .06 * u)} ${n1(sb.x)} ${n1(sb.y)}L${n1(mx + (sb.x - mx) * .7)} ${n1(my + dn)}L${n1(mx + (sa.x - mx) * .7)} ${n1(my + dn)}Z" fill="${NEAR}" stroke="#0b1726" stroke-width="1" stroke-linejoin="round" stroke-opacity=".6"/>`;
+    for (const Z of [S, O]) g += part(Z.sh, Z.el, .1 * u, .08 * u, NEAR) + part(Z.el, Z.wr, .08 * u, .06 * u, NEAR);
+    g += `<ellipse cx="${n1(mx)}" cy="${n1(my + .05 * u)}" rx="${n1(.19 * u)}" ry="${n1(.22 * u)}" fill="${NEAR}" stroke="#0b1726" stroke-opacity=".6"/>`;
+    for (const Z of [S, O]) { g += dot(P(Z.wr), .07 * u, NEAR); for (const j of ['sh', 'el']) g += dot(P(Z[j]), .045 * u, '#8ea3ba'); }
+    return wrap(guide + g);
+  }
+  const u = Math.max(18, dist(sh, hip)), r = mt => mt * u / 0.5; // radios en metros reales → dibujo
+  // sombra en el suelo
+  const fy = Math.max(toe.y, heel.y, an.y) + r(.03), fx = (toe.x + heel.x) / 2;
+  g += `<ellipse cx="${n1(fx)}" cy="${n1(fy)}" rx="${n1(r(.45))}" ry="${n1(r(.04))}" fill="#000" fill-opacity=".35"/><line x1="4" y1="${n1(fy)}" x2="${VW - 4}" y2="${n1(fy)}" stroke="#2c5a82" stroke-width="1.2"/>`;
+  // Barra: disco en la espalda (sentadilla) o en las manos
+  const hdBase = pts[S.ear].v > 0.3 ? P(S.ear) : P(0), nose = P(0), fdir = Math.sign((nose.x - hdBase.x) || 1);
+  const wr = P(S.wr), el = P(S.el), wl = dist(wr, el) || 1;
+  const hand = { x: wr.x + (wr.x - el.x) / wl * r(.06), y: wr.y + (wr.y - el.y) / wl * r(.06) };
+  if (ex === 'squat') g += plate({ x: sh.x - fdir * r(.06), y: sh.y - r(.02) }, r(.225));
+  else if (ex === 'bench') { const off = r(.16); g += `<line x1="${n1(sh.x)}" y1="${n1(sh.y + off)}" x2="${n1(hip.x + (hip.x - sh.x) * .25)}" y2="${n1(hip.y + off)}" stroke="#24364b" stroke-width="${n1(r(.07))}" stroke-linecap="round"/>` + plate(hand, r(.225)); }
+  else g += plate(hand, r(.225));
+  // lado lejano, en sombra
+  const vis = (a, b) => pts[O[a]].v > 0.3 && pts[O[b]].v > 0.3;
+  if (vis('sh', 'el')) g += part(O.sh, O.el, r(.05), r(.04), FAR);
+  if (vis('el', 'wr')) g += part(O.el, O.wr, r(.04), r(.03), FAR);
+  if (vis('hip', 'kn')) g += part(O.hip, O.kn, r(.085), r(.058), FAR);
+  if (vis('kn', 'an')) g += part(O.kn, O.an, r(.058), r(.04), FAR);
+  if (vis('heel', 'toe')) g += part(O.heel, O.toe, r(.045), r(.035), FAR);
+  // tronco, cuello y cabeza con visera
+  const trunkBad = isBad(S.sh, S.hip);
+  g += trunkBad ? limb(sh, hip, r(.13), r(.115), BAD, GLOW) : limb(sh, hip, r(.13), r(.115), NEAR);
+  const hc = { x: hdBase.x + (nose.x - hdBase.x) * .2, y: hdBase.y + (nose.y - hdBase.y) * .2 }, hr = r(.105);
+  g += limb(sh, hc, r(.045), r(.04), NEAR);
+  g += `<circle cx="${n1(hc.x)}" cy="${n1(hc.y)}" r="${n1(hr)}" fill="${NEAR}" stroke="#0b1726" stroke-width=".8" stroke-opacity=".55"/>`;
+  const vang = Math.atan2(nose.y - hdBase.y, nose.x - hdBase.x) * 180 / Math.PI;
+  g += `<ellipse cx="${n1(hc.x + Math.cos(vang * Math.PI / 180) * hr * .55)}" cy="${n1(hc.y + Math.sin(vang * Math.PI / 180) * hr * .55)}" rx="${n1(hr * .5)}" ry="${n1(hr * .36)}" transform="rotate(${n1(vang)} ${n1(hc.x + Math.cos(vang * Math.PI / 180) * hr * .55)} ${n1(hc.y + Math.sin(vang * Math.PI / 180) * hr * .55)})" fill="#0d1b2c"/>`;
+  // pierna y pie cercanos
+  g += part(S.hip, S.kn, r(.088), r(.058), NEAR) + part(S.kn, S.an, r(.058), r(.04), NEAR) + part(S.heel, S.toe, r(.045), r(.035), NEAR);
+  // brazo cercano, por encima del tronco
+  g += part(S.sh, S.el, r(.052), r(.042), NEAR) + part(S.el, S.wr, r(.042), r(.031), NEAR) + dot(hand, r(.04), NEAR);
+  if (ex !== 'squat') g += `<circle cx="${n1(hand.x)}" cy="${n1(hand.y)}" r="${n1(Math.max(1.6, r(.016)))}" fill="#cfd6de"/>`;
+  // articulaciones
+  for (const [j, rr] of [['sh', .05], ['el', .04], ['wr', .03], ['hip', .07], ['kn', .055], ['an', .04]]) {
+    const q = P(S[j]), hot = spec.segs.some(s => s.includes(j));
+    g += hot ? `<circle cx="${n1(q.x)}" cy="${n1(q.y)}" r="${n1(r(rr) * .7)}" fill="${badCol}" stroke="#fff" stroke-width="1"/>` : dot(q, r(rr) * .55, '#8ea3ba');
+  }
+  if (x && x.code === 'depth') g += `<circle cx="${n1(hip.x)}" cy="${n1(hip.y)}" r="${n1(r(.1))}" fill="none" stroke="${badCol}" stroke-width="2.2" stroke-dasharray="3 2"/>`;
+  return wrap(g + guide);
 }
 
 function showEnd() {
