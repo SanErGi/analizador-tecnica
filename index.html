@@ -135,6 +135,10 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
 #profForm label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;color:#e8f0f8;font-size:15px}
 #profForm label small{display:block;color:#8fa6bd;font-size:12px}
 #profForm input{width:90px;font:600 16px Inter,sans-serif;padding:10px;border-radius:10px;border:1px solid #2a4562;background:#0b1726;color:#fff;text-align:right}
+#profForm .chips .chip{color:#e8f0f8}
+.skelwrap{margin-top:14px}
+#skel svg{width:100%;max-width:420px;display:block;border-radius:12px;margin-top:10px}
+#skelTxt{margin-top:8px;color:#e8f0f8!important;font-size:14px}
 #profForm .controls{margin-top:14px;flex-wrap:wrap}
 .hudcheck{position:absolute;top:12px;left:12px;margin:0;padding:10px 14px;list-style:none;background:rgba(8,19,32,.85);border-radius:14px;color:#fff;font:600 15px Outfit,sans-serif;pointer-events:none}
 .hudcheck li{margin:3px 0}.hudcheck li.ok::before{content:"✓ ";color:#4fb3e8}.hudcheck li.no::before{content:"✗ ";color:#ff7a1a}
@@ -158,6 +162,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
               <p>Con tu altura te doy las correcciones en centímetros. Si además pones la longitud de tus segmentos (mide de lado, con una cinta), ajusto lo que es normal para tus proporciones: por ejemplo, con el muslo largo es normal inclinar más el tronco en la sentadilla. Se guarda solo en este dispositivo.</p>
               <label><span>Altura <small>en cm</small></span><input type="number" inputmode="numeric" min="120" max="230" id="pHeight" placeholder="cm"></label>
               <div id="profFields"></div>
+              <div class="skelwrap"><div class="chips" id="skelPoses" role="group" aria-label="Postura"><button type="button" class="chip" data-p="stand">De pie</button><button type="button" class="chip" data-p="squat">Sentadilla</button><button type="button" class="chip" data-p="deadlift">Peso muerto</button></div><div id="skel"></div><p id="skelTxt"></p></div>
               <div class="controls"><button class="btn sec" type="submit">Guardar</button><button class="btn sec" type="button" id="profMeasure" disabled>Medir desde mi vídeo</button><button class="btn sec" type="button" id="profClear">Borrar</button></div>
               <p class="status" id="profMsg"></p>
             </form>
@@ -637,6 +642,7 @@ function renderProfile() {
   const p = profile();
   $('profSum').textContent = !p ? 'Opcional: con tu altura te doy las correcciones en centímetros' : `${p.H} cm${p.custom ? ' · con tus proporciones' : ''} · correcciones en centímetros`;
   $('profMeasure').disabled = !ok || !frames.some(fr => fr.lm);
+  renderSkeleton();
 }
 function readProfileForm() {
   PROF_RAW = { height: $('pHeight').value.trim() };
@@ -664,10 +670,110 @@ function setupProfile() {
   $('profFields').innerHTML = PROF_FIELDS.map(([k, n, how]) => `<label><span>${n} <small>${how}</small></span><input type="number" inputmode="numeric" min="5" max="120" id="p_${k}"></label>`).join('');
   const save = () => { readProfileForm(); renderProfile(); if (frames.length && !live && !busy) runAnalysis(); };
   $('profForm').addEventListener('change', save);
+  $('profForm').addEventListener('input', renderSkeleton);
+  $('skelPoses').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { skPose = b.dataset.p; renderSkeleton(); } });
   $('profForm').addEventListener('submit', e => { e.preventDefault(); save(); $('profMsg').textContent = 'Guardado en este dispositivo.'; });
   $('profMeasure').addEventListener('click', () => { readProfileForm(); $('profMsg').textContent = measureFromVideo(); renderProfile(); if (frames.length && !live && !busy) runAnalysis(); });
   $('profClear').addEventListener('click', () => { PROF_RAW = {}; try { localStorage.removeItem('tecnica-perfil'); } catch {} renderProfile(); $('profMsg').textContent = 'Medidas borradas.'; if (frames.length && !live && !busy) runAnalysis(); });
   renderProfile();
+}
+
+// ---------- Esqueleto con tus medidas ----------
+// Calcula la postura que imponen tus proporciones (modelo de palancas, vista lateral, mirando a la derecha).
+// Todo en cm. Tobillo en x=0; el equilibrio se pide sobre el medio del pie.
+const SK_EXTRA = { foot: .152, neck: .052, head: .13, hand: .06 };
+let skPose = 'squat';
+function skModel(p, pose) {
+  const H = p.H, foot = SK_EXTRA.foot * H, mid = .25 * foot, arm = p.upper + p.fore + SK_EXTRA.hand * H * .5;
+  const an = { x: 0, y: 0 }, heel = { x: -.25 * foot, y: 0 }, toe = { x: .75 * foot, y: 0 };
+  const pol = (o, len, ang) => ({ x: o.x + len * Math.sin(ang), y: o.y + len * Math.cos(ang) });   // ang desde la vertical, + hacia delante
+  let kn, hip, sh, info = {};
+  if (pose === 'stand') { kn = { x: 0, y: p.shin }; hip = { x: 0, y: p.shin + p.thigh }; sh = { x: 0, y: hip.y + p.torso }; }
+  else if (pose === 'squat') {
+    // Espinilla adelantada hasta 35° (movilidad de tobillo normal), muslo horizontal (paralelo), barra en la espalda sobre el medio del pie
+    const a = 35 * Math.PI / 180; kn = pol(an, p.shin, a); hip = { x: kn.x - p.thigh, y: kn.y };
+    const s = clamp((mid - hip.x) / p.torso, -1, .996), b = Math.asin(s); sh = pol(hip, p.torso, b);
+    info.lean = b * 180 / Math.PI;
+  } else {
+    // Peso muerto, posición de salida: barra a 22,5 cm del suelo sobre el medio del pie, brazos verticales, hombros justo por delante de la barra
+    const barY = 22.5, a = Math.atan((mid - 2) / barY); kn = pol(an, p.shin, a);
+    sh = { x: mid + 3, y: barY + arm };
+    const d = Math.hypot(sh.x - kn.x, sh.y - kn.y);
+    if (d > p.thigh + p.torso - .1) { hip = { x: kn.x + (sh.x - kn.x) * p.thigh / d, y: kn.y + (sh.y - kn.y) * p.thigh / d }; }
+    else {
+      const A = (p.thigh * p.thigh - p.torso * p.torso + d * d) / (2 * d), h = Math.sqrt(Math.max(0, p.thigh * p.thigh - A * A));
+      const mx = kn.x + A * (sh.x - kn.x) / d, my = kn.y + A * (sh.y - kn.y) / d, ux = -(sh.y - kn.y) / d, uy = (sh.x - kn.x) / d;
+      const c1 = { x: mx + h * ux, y: my + h * uy }, c2 = { x: mx - h * ux, y: my - h * uy };
+      hip = c1.x < c2.x ? c1 : c2;   // la cadera queda detrás
+    }
+    info.back = Math.atan2(sh.y - hip.y, sh.x - hip.x) * 180 / Math.PI;   // sobre la horizontal
+    info.hipH = hip.y; info.bar = { x: mid, y: barY };
+  }
+  // Brazos
+  let el, wr;
+  if (pose === 'stand') { el = { x: sh.x, y: sh.y - p.upper }; wr = { x: sh.x, y: el.y - p.fore }; }
+  else if (pose === 'squat') { const bar = { x: sh.x - 2, y: sh.y + 2 }; wr = { x: bar.x + 6, y: bar.y }; el = { x: sh.x - p.upper * .55, y: sh.y - p.upper * .83 }; info.bar = bar; }
+  else { el = { x: sh.x, y: sh.y - p.upper }; wr = { x: sh.x - 1, y: el.y - p.fore }; }
+  // Cuello y cabeza siguiendo el tronco
+  const tl = Math.hypot(sh.x - hip.x, sh.y - hip.y) || 1, tx = (sh.x - hip.x) / tl, ty = (sh.y - hip.y) / tl;
+  const nk = { x: sh.x + tx * SK_EXTRA.neck * H, y: sh.y + ty * SK_EXTRA.neck * H };
+  const hd = { x: nk.x + tx * SK_EXTRA.head * H * .45 + (pose === 'stand' ? 0 : 2), y: nk.y + ty * SK_EXTRA.head * H * .45 };
+  return { an, heel, toe, kn, hip, sh, el, wr, nk, hd, mid, info };
+}
+function skeletonSVG(p, pose) {
+  const avg = { H: p.H }; for (const [k] of PROF_FIELDS) avg[k] = RATIO[k] * p.H;
+  const me = skModel(p, pose), ref = skModel(avg, pose);
+  const all = [me, ref].flatMap(m => [m.an, m.heel, m.toe, m.kn, m.hip, m.sh, m.el, m.wr, m.hd]);
+  let x0 = Math.min(...all.map(q => q.x)) - 22, x1 = Math.max(...all.map(q => q.x)) + 30, y1 = Math.max(...all.map(q => q.y)) + 16, y0 = -6;
+  if (pose !== 'stand') x0 = Math.min(x0, -40), x1 = Math.max(x1, 60);
+  const VW = 300, VH = 230, k = Math.min(VW / (x1 - x0), (VH - 14) / (y1 - y0)), ox = (VW - (x1 - x0) * k) / 2;
+  const T = q => ({ x: ox + (q.x - x0) * k, y: VH - 14 - (q.y - y0) * k }), n1 = v => v.toFixed(1);
+  const H = p.H * k;
+  // Hueso: caña con dos cabezas redondeadas
+  const bone = (A, B, w, col) => { const a = T(A), b = T(B); return `<line x1="${n1(a.x)}" y1="${n1(a.y)}" x2="${n1(b.x)}" y2="${n1(b.y)}" stroke="${col}" stroke-width="${n1(w)}" stroke-linecap="round"/>` + [a, b].map(q => `<circle cx="${n1(q.x)}" cy="${n1(q.y)}" r="${n1(w * .95)}" fill="${col}"/>`).join(''); };
+  const ghost = m => { const c = '#5d7894'; let s = ''; for (const [a, b] of [['heel', 'toe'], ['an', 'kn'], ['kn', 'hip'], ['hip', 'sh'], ['sh', 'el'], ['el', 'wr'], ['sh', 'nk']]) { const A = T(m[a]), B = T(m[b]); s += `<line x1="${n1(A.x)}" y1="${n1(A.y)}" x2="${n1(B.x)}" y2="${n1(B.y)}" stroke="${c}" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="round"/>`; } const h = T(m.hd); return s + `<circle cx="${n1(h.x)}" cy="${n1(h.y)}" r="${n1(H * .055)}" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="4 3"/>`; };
+  const BC = '#ece5d3', w = Math.max(2.2, H * .018);
+  const m = me, hp = T(m.hip), sp = T(m.sh), hd = T(m.hd);
+  let g = `<rect width="${VW}" height="${VH}" fill="#0b1726"/><line x1="0" y1="${n1(T({ x: 0, y: 0 }).y + 2)}" x2="${VW}" y2="${n1(T({ x: 0, y: 0 }).y + 2)}" stroke="#2c5a82" stroke-width="2"/>`;
+  // línea del medio del pie
+  if (pose !== 'stand') { const a = T({ x: m.mid, y: 0 }); g += `<line x1="${n1(a.x)}" y1="${n1(a.y)}" x2="${n1(a.x)}" y2="8" stroke="#ff7a1a" stroke-width="1.2" stroke-dasharray="3 4" opacity=".7"/>`; }
+  g += ghost(ref);
+  // barra (disco)
+  if (m.info.bar) { const b = T(m.info.bar); g += `<circle cx="${n1(b.x)}" cy="${n1(b.y)}" r="${n1(22.5 * k)}" fill="#18212c" fill-opacity=".8" stroke="#ff7a1a" stroke-width="1.6"/><circle cx="${n1(b.x)}" cy="${n1(b.y)}" r="${n1(Math.max(2, 2.5 * k))}" fill="#cfd6de"/>`; }
+  // pie, pierna, muslo
+  g += bone(m.heel, m.toe, w * .8, BC) + bone(m.an, m.kn, w, BC) + bone(m.kn, m.hip, w * 1.15, BC);
+  // pelvis
+  const tx = (sp.x - hp.x), ty = (sp.y - hp.y), tl = Math.hypot(tx, ty) || 1, ux = tx / tl, uy = ty / tl, nx = -uy, ny = ux, pw = H * .055;
+  g += `<path d="M${n1(hp.x - nx * pw)} ${n1(hp.y - ny * pw)}Q${n1(hp.x + ux * pw * 1.6)} ${n1(hp.y + uy * pw * 1.6)} ${n1(hp.x + nx * pw)} ${n1(hp.y + ny * pw)}Q${n1(hp.x - ux * pw * .6)} ${n1(hp.y - uy * pw * .6)} ${n1(hp.x - nx * pw)} ${n1(hp.y - ny * pw)}Z" fill="${BC}" opacity=".9"/>`;
+  // columna (vértebras) y costillas
+  const nV = 9; for (let i = 0; i <= nV; i++) { const f = .08 + .9 * i / nV; g += `<circle cx="${n1(hp.x + tx * f)}" cy="${n1(hp.y + ty * f)}" r="${n1(w * .62)}" fill="${BC}"/>`; }
+  for (let i = 0; i < 5; i++) { const f = .55 + i * .09, cx = hp.x + tx * f, cy = hp.y + ty * f, r = H * (.045 + .012 * Math.sin(i / 4 * Math.PI)); g += `<path d="M${n1(cx)} ${n1(cy)}q${n1(nx * r * 1.1 - ux * r * .25)} ${n1(ny * r * 1.1 - uy * r * .25)} ${n1(nx * r * 1.6 - ux * r * .45)} ${n1(ny * r * 1.6 - uy * r * .45)}" stroke="${BC}" stroke-width="${n1(w * .45)}" fill="none" stroke-linecap="round" opacity=".85"/>`; }
+  // brazo, cuello y cráneo
+  g += bone(m.sh, m.el, w * .9, BC) + bone(m.el, m.wr, w * .75, BC) + bone(m.sh, m.nk, w * .7, BC);
+  const hr = H * .058, fdir = 1;
+  g += `<ellipse cx="${n1(hd.x)}" cy="${n1(hd.y)}" rx="${n1(hr * 1.05)}" ry="${n1(hr)}" fill="${BC}"/><circle cx="${n1(hd.x + fdir * hr * .45)}" cy="${n1(hd.y - hr * .05)}" r="${n1(hr * .26)}" fill="#0b1726"/><path d="M${n1(hd.x + hr * .2)} ${n1(hd.y + hr * .7)}l${n1(hr * .7)} ${n1(-hr * .05)}l${n1(-hr * .1)} ${n1(hr * .45)}l${n1(-hr * .7)} 0z" fill="${BC}"/>`;
+  // articulaciones
+  for (const j of ['an', 'kn', 'hip', 'sh', 'el']) { const q = T(m[j]); g += `<circle cx="${n1(q.x)}" cy="${n1(q.y)}" r="${n1(w * .55)}" fill="#4fb3e8"/>`; }
+  return `<svg viewBox="0 0 ${VW} ${VH}" role="img" aria-label="Tu esqueleto con tus medidas">${g}</svg>`;
+}
+function skeletonText(p, pose) {
+  const avg = { H: p.H }; for (const [k] of PROF_FIELDS) avg[k] = RATIO[k] * p.H;
+  const me = skModel(p, pose).info, ref = skModel(avg, pose).info, r = Math.round;
+  const ratio = (p.thigh / p.torso) / (RATIO.thigh / RATIO.torso);
+  const prop = ratio > 1.06 ? 'muslo largo respecto al tronco' : ratio < .94 ? 'muslo corto respecto al tronco' : 'muslo y tronco en proporción media';
+  if (pose === 'stand') return `Tus proporciones: ${prop}. La línea discontinua es una persona media de tu misma altura. Cambia las medidas y el esqueleto se ajusta.`;
+  if (pose === 'squat') { const d = me.lean - ref.lean; return `En una sentadilla al paralelo, con la barra sobre el medio del pie, tu tronco se inclina unos ${r(me.lean)}° respecto a la vertical (media: ${r(ref.lean)}°). ` + (d > 3 ? 'Es normal que vayas más inclinado: tus palancas lo piden. Una barra baja, zapatillas con tacón o una postura más abierta te ayudan a ir más vertical.' : d < -3 ? 'Tus proporciones te dejan ir más vertical que la media: aprovéchalo con el pecho alto.' : 'Estás en la media.'); }
+  const d = me.back - ref.back, dh = me.hipH - ref.hipH;
+  return `Al despegar en el peso muerto tu espalda queda a unos ${r(me.back)}° sobre la horizontal (media: ${r(ref.back)}°) y tu cadera a ${r(me.hipH)} cm del suelo (media: ${r(ref.hipH)} cm). ` + (d < -4 ? 'Saldrás con la espalda más tumbada: cuida mucho mantenerla recta. El peso muerto sumo o con barra hexagonal suele irte mejor.' : d > 4 ? 'Tus palancas te dejan salir con la espalda más vertical: buena estructura para el peso muerto.' : 'Estás en la media.');
+}
+function renderSkeleton() {
+  const box = $('skel'); if (!box) return;
+  const H = +$('pHeight').value;
+  const tmp = { H: H >= 120 && H <= 230 ? H : 175 };
+  for (const [k] of PROF_FIELDS) { const v = +$('p_' + k).value; tmp[k] = v > 5 && v < 120 ? v : RATIO[k] * tmp.H; }
+  box.innerHTML = skeletonSVG(tmp, skPose);
+  $('skelTxt').textContent = skeletonText(tmp, skPose) + (H >= 120 ? '' : ' (Pon tu altura para verlo a tu escala.)');
+  for (const b of $('skelPoses').children) b.setAttribute('aria-pressed', b.dataset.p === skPose);
 }
 
 // ---------- Guía para grabar ----------
