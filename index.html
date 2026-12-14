@@ -111,13 +111,14 @@ h2.sec{font-size:24px;margin:0 0 14px}
 .rep .txt{display:block;font-size:14px;color:var(--soft);margin-top:6px}
 .rep .sc{font:700 20px Outfit}
 .hint3d{color:var(--soft);margin:-6px 0 12px;font-size:15px}
-.three{position:relative;width:100%;height:min(62vh,520px);border-radius:16px;overflow:hidden;background:#0b1726;touch-action:none}
+.three{position:relative;width:100%;height:min(62vh,520px,max(300px,100vw));border-radius:16px;overflow:hidden;background:#0b1726;touch-action:none}
 .three canvas{display:block;width:100%;height:100%}
 .three-msg{position:absolute;inset:0;display:grid;place-items:center;color:#b9cde0;font-size:15px;text-align:center;padding:20px}
 .t3c{display:flex;gap:12px;align-items:center;margin-top:12px}
 .t3c input{flex:1;min-width:0;accent-color:var(--acc);height:44px}
 .t3c button{flex:none}
 .t3c span{font:600 15px Outfit,sans-serif;min-width:3.2em;text-align:end}
+.rdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
 #t3reps .chip,#t3views .chip{color:var(--ink);border-color:var(--line)}
 #t3reps .chip[aria-pressed=true],#t3views .chip[aria-pressed=true]{color:#08192b}
 .tips{margin-top:30px;color:var(--soft);font-size:14px;max-width:80ch}
@@ -352,7 +353,7 @@ body{padding-bottom:84px}
   <button data-v="historial"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Historial</button>
   <button data-v="cuerpo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 9h14M12 9v6m0 0-4 7m4-7 4 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Mi cuerpo</button>
 </nav>
-<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 13:10</div></footer>
+<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 21:00</div></footer>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
@@ -1719,7 +1720,7 @@ async function render3D() {
       // Trayectoria de la barra/manos (línea) para ver el recorrido
       const pathGeo = new THREE.BufferGeometry(), path = new THREE.Line(pathGeo, new THREE.LineBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: .7 })); scene.add(path);
       T3 = { THREE, renderer, scene, camera, controls, grid, floorM, ring, dl, fig, path, pathGeo, t: 0, playing: false, last: 0, visible: true };
-      const ro = new ResizeObserver(() => { const w = box.clientWidth, h = box.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); });
+      const ro = new ResizeObserver(() => { const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; const a0 = camera.aspect; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); if (T3.seq && Math.abs(a0 - camera.aspect) > .05) view3(T3.view || 'persp'); });
       ro.observe(box);
       const io = new IntersectionObserver(es => { T3.visible = es[0].isIntersecting; }); io.observe(box);
       const loop3 = now => { requestAnimationFrame(loop3); if (!T3.visible) return; const dt = T3.last ? (now - T3.last) / 1000 : 0; T3.last = now;
@@ -1771,22 +1772,41 @@ function build3() {
     B.position.set(mid.x, top - .035, mid.z); B.rotation.set(0, Math.atan2(dirB.x, dirB.z), 0);
     for (const l of B.children.filter(o => o.name === 'leg')) { l.scale.y = top - .07; l.position.y = -(top - .07) / 2 - .035; }
   }
-  $('t3reps').innerHTML = result && result.reps.length ? result.reps.map((r, k) => `<button class="chip" data-k="${k}">Rep ${k + 1}${r.issues.length ? ' · ' + esc(r.issues[0].title) : ''}</button>`).join('') : '';
+  $('t3reps').innerHTML = result && result.reps.length ? result.reps.map((r, k) => `<button class="chip" data-k="${k}" title="${esc(r.issues.length ? r.issues[0].title : 'Correcta')}"><i class="rdot" style="background:${colorFor(r.score)}"></i>Rep ${k + 1}</button>`).join('') : '';
   view3('persp'); pose3(result && result.reps.length ? (result.reps[0].issues.length ? result.reps[0].issues[0].t : result.reps[0].tTurn) : 0);
 }
 function view3(v) {
-  const { camera, controls, THREE } = T3, c = T3.center, f = frames.find(x => x.f) && frames.find(x => x.f).f, d = camera.aspect < 1 ? 4.2 : 3.1;
+  const { camera, controls, THREE } = T3, c = T3.center;
+  // Distancia para que quepan el muñeco y la barra entera (2,2 m) con el campo de visión más estrecho
+  const vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect), d = Math.min(7, 1.05 / Math.sin(Math.min(vf, hf) / 2));
+  T3.view = v; controls.minDistance = 1; controls.maxDistance = 9;
   // Vistas respecto al cuerpo: de lado = mirando el costado, de frente = mirando la cara
   const R = T3.R, F = T3.F, w = { side: [1, 0, .15], front: [0, 1, .15], top: [.01, .01, 1], persp: [.8, .9, .45] }[v];
   const dir = new THREE.Vector3().addScaledVector(R, w[0]).addScaledVector(F, w[1]).add(new THREE.Vector3(0, w[2], 0)).normalize();
   camera.position.copy(c).addScaledVector(dir, d); controls.target.copy(c); controls.update();
   for (const b of $('t3views').children) b.setAttribute('aria-pressed', b.dataset.v === v);
 }
+// En el press de banca la cámara casi no ve las piernas y el modelo las coloca mal (estiradas en el aire):
+// se dibujan en la postura normal, rodillas dobladas y pies apoyados en el suelo. La cadera sí es la medida.
+function benchLegs(p0) {
+  const { THREE } = T3, V = () => new THREE.Vector3(), p = p0.slice();
+  const mS = V().addVectors(p[11], p[12]).multiplyScalar(.5), mH = V().addVectors(p[23], p[24]).multiplyScalar(.5);
+  const dF = V().subVectors(mH, mS).setY(0); if (dF.length() < 1e-3) dF.set(0, 0, 1); dF.normalize();
+  for (const [h, kn, an, he, to, s] of [[23, 25, 27, 29, 31, 1], [24, 26, 28, 30, 32, -1]]) {
+    let out = V().subVectors(p[h], mH).setY(0); if (out.length() < 1e-3) out = V().set(-dF.z * s, 0, dF.x * s); out.normalize();
+    const K = p[h].clone().addScaledVector(dF, .36).addScaledVector(out, .1); K.y = Math.max(.5, p[h].y - .02);
+    const A = K.clone().addScaledVector(dF, .06).addScaledVector(out, .03); A.y = .09;
+    p[kn] = K; p[an] = A;
+    p[he] = A.clone().addScaledVector(dF, -.05).setY(.03); p[to] = A.clone().addScaledVector(dF, .16).setY(.03);
+  }
+  return p;
+}
 function pose3(t) {
   if (!T3 || !T3.seq) return;
   const { THREE, seq, times } = T3; T3.t = t;
   let k = 0; while (k < times.length - 1 && times[k + 1] <= t) k++;
-  const p = seq[k], fi = T3.fidx[k];
+  let p = seq[k]; const fi = T3.fidx[k];
+  if (ex === 'bench') p = benchLegs(p);
   // Fallo activo en este momento
   const rep = result ? result.reps.find(r => t >= r.t0 - 0.05 && t <= r.t1 + 0.05) : null;
   const iss = rep ? rep.issues.filter(x => Math.abs(x.t - t) < 0.4) : [];
