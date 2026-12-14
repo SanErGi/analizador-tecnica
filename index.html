@@ -139,6 +139,19 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
 .skelwrap{margin-top:14px}
 #skel svg{width:100%;max-width:420px;display:block;border-radius:12px;margin-top:10px}
 #skelTxt{margin-top:8px;color:#e8f0f8!important;font-size:14px}
+#profAnalysis h4{font:600 17px Outfit,sans-serif;margin:18px 0 8px;color:#fff}
+.pa-rows{display:grid;gap:6px}
+.pa-rows div{display:grid;grid-template-columns:1fr auto;gap:0 10px;background:#0b1726;border-radius:10px;padding:8px 12px}
+.pa-rows span{color:#b9cde0;font-size:14px}.pa-rows b{color:#fff;text-align:right}.pa-rows small{grid-column:2;color:#8fa6bd;font-size:12px;text-align:right}
+.pa-ex{margin-top:12px;background:#0b1726;border-radius:12px;padding:12px}
+.pa-h{display:flex;justify-content:space-between;align-items:center;font:600 16px Outfit,sans-serif;color:#fff}
+.pa-ex small{display:block;color:#8fa6bd;font-size:12px;margin-top:2px}
+.pa-ex ul{margin:8px 0 0;padding:0;list-style:none;font-size:14px;color:#d5e2ee}
+.pa-ex li{margin:6px 0;padding-left:20px;position:relative}
+.pa-ex li.up::before{content:"+";position:absolute;left:4px;color:#4fb3e8;font-weight:700}
+.pa-ex li.down::before{content:"−";position:absolute;left:4px;color:#ff7a1a;font-weight:700}
+.pa-good{color:#4fb3e8;font-size:14px}.pa-bad{color:#ff7a1a;font-size:14px}.pa-mid{color:#9fb6cc;font-size:14px}
+.pa-note{font-size:12px!important;color:#8fa6bd!important}
 #profForm .controls{margin-top:14px;flex-wrap:wrap}
 .hudcheck{position:absolute;top:12px;left:12px;margin:0;padding:10px 14px;list-style:none;background:rgba(8,19,32,.85);border-radius:14px;color:#fff;font:600 15px Outfit,sans-serif;pointer-events:none}
 .hudcheck li{margin:3px 0}.hudcheck li.ok::before{content:"✓ ";color:#4fb3e8}.hudcheck li.no::before{content:"✗ ";color:#ff7a1a}
@@ -159,7 +172,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
           <details class="guide" id="guide" open><summary>Cómo grabar</summary><div id="guideBody"></div></details>
           <details class="prof" id="profBox" open><summary>Tus medidas y tu esqueleto <span id="profSum"></span></summary>
             <form id="profForm">
-              <div class="skelwrap" style="margin-top:0"><div class="chips" id="skelPoses" role="group" aria-label="Postura"><button type="button" class="chip" data-p="stand">De pie</button><button type="button" class="chip" data-p="squat">Sentadilla</button><button type="button" class="chip" data-p="deadlift">Peso muerto</button></div><div id="skel"></div><p id="skelTxt"></p></div>
+              <div class="skelwrap" style="margin-top:0"><div class="chips" id="skelPoses" role="group" aria-label="Postura"><button type="button" class="chip" data-p="stand">De pie</button><button type="button" class="chip" data-p="squat">Sentadilla</button><button type="button" class="chip" data-p="deadlift">Peso muerto</button></div><div id="skel"></div><p id="skelTxt"></p><div id="profAnalysis"></div></div>
 
               <p>Con tu altura te doy las correcciones en centímetros. Si además pones la longitud de tus segmentos (mide de lado, con una cinta), ajusto lo que es normal para tus proporciones: por ejemplo, con el muslo largo es normal inclinar más el tronco en la sentadilla. Se guarda solo en este dispositivo.</p>
               <label><span>Altura <small>en cm</small></span><input type="number" inputmode="numeric" min="120" max="230" id="pHeight" placeholder="cm"></label>
@@ -278,7 +291,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
     <p class="tips">Si has subido un vídeo, toca una repetición o un punto del gráfico para ir a ese momento del vídeo. El análisis mide ángulos en 2D a partir de la imagen, así que funciona mejor con la cámara quieta, de perfil y a la altura de la cadera. Es una ayuda orientativa: no detecta la curvatura de la espalda ni sustituye a un entrenador.</p>
   </div>
 </section>
-<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 09:00</div></footer>
+<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 09:10</div></footer>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
@@ -644,6 +657,7 @@ function renderProfile() {
   $('profSum').textContent = !p ? 'Opcional: con tu altura te doy las correcciones en centímetros' : `${p.H} cm${p.custom ? ' · con tus proporciones' : ''} · correcciones en centímetros`;
   $('profMeasure').disabled = !ok || !frames.some(fr => fr.lm);
   renderSkeleton();
+  $('profAnalysis').innerHTML = profileAnalysis(p);
 }
 function readProfileForm() {
   PROF_RAW = { height: $('pHeight').value.trim() };
@@ -775,6 +789,52 @@ function renderSkeleton() {
   box.innerHTML = skeletonSVG(tmp, skPose);
   $('skelTxt').textContent = skeletonText(tmp, skPose) + (H >= 120 ? '' : ' (Pon tu altura para verlo a tu escala.)');
   for (const b of $('skelPoses').children) b.setAttribute('aria-pressed', b.dataset.p === skPose);
+}
+
+// ---------- Análisis de tus medidas ----------
+// Compara tus segmentos con los de una persona media de tu altura y saca puntos fuertes y débiles por ejercicio
+function profileAnalysis(p) {
+  if (!p || !p.custom) return '';
+  const given = k => +PROF_RAW[k] > 5;
+  const rel = (v, avg) => v / avg - 1, pctTxt = r => `${r > 0 ? '+' : '−'}${Math.abs(Math.round(r * 100))} %`;
+  const arm = given('upper') || given('fore') ? rel(p.upper + p.fore, (RATIO.upper + RATIO.fore) * p.H) : null;
+  const leg = given('thigh') || given('shin') ? rel(p.thigh + p.shin, (RATIO.thigh + RATIO.shin) * p.H) : null;
+  const torso = given('torso') ? rel(p.torso, RATIO.torso * p.H) : null;
+  const fem = given('thigh') && given('torso') ? (p.thigh / p.torso) / (RATIO.thigh / RATIO.torso) - 1 : null;
+  const crur = given('thigh') && given('shin') ? (p.shin / p.thigh) / (RATIO.shin / RATIO.thigh) - 1 : null;
+  const T = .04, cls = r => r == null ? null : r > T ? 'largo' : r < -T ? 'corto' : 'medio';
+  const rows = [];
+  if (arm != null) rows.push(['Brazos', arm, cls(arm) === 'largo' ? 'largos' : cls(arm) === 'corto' ? 'cortos' : 'normales']);
+  if (leg != null) rows.push(['Piernas', leg, cls(leg) === 'largo' ? 'largas' : cls(leg) === 'corto' ? 'cortas' : 'normales']);
+  if (torso != null) rows.push(['Tronco', torso, cls(torso) === 'largo' ? 'largo' : cls(torso) === 'corto' ? 'corto' : 'normal']);
+  if (fem != null) rows.push(['Muslo respecto al tronco', fem, cls(fem) === 'largo' ? 'largo' : cls(fem) === 'corto' ? 'corto' : 'normal']);
+  if (crur != null) rows.push(['Pierna (tibia) respecto al muslo', crur, cls(crur) === 'largo' ? 'larga' : cls(crur) === 'corto' ? 'corta' : 'normal']);
+  // Puntos fuertes (+) y débiles (−) por ejercicio
+  const L = { squat: [], deadlift: [], bench: [], other: [] }, add = (ex, s, t) => L[ex].push([s, t]);
+  if (fem != null && fem > T) { add('squat', -1, 'Tu muslo largo te obliga a inclinar más el tronco: más trabajo de espalda baja y glúteo, y más difícil ir vertical.'); add('deadlift', -1, 'En el convencional sales con la cadera alta y la espalda más tumbada. El sumo acorta esa palanca.'); }
+  if (fem != null && fem < -T) { add('squat', 1, 'Muslo corto respecto al tronco: puedes bajar muy vertical y con mucha profundidad. Es una estructura muy buena para la sentadilla.'); }
+  if (crur != null && crur > T) add('squat', 1, 'Tibia larga: las rodillas avanzan con facilidad, lo que te ayuda a quedarte vertical.');
+  if (crur != null && crur < -T) add('squat', -1, 'Tibia corta respecto al muslo: necesitas buena movilidad de tobillo. Unas zapatillas con tacón te ayudan.');
+  if (arm != null && arm > T) { add('deadlift', 1, 'Brazos largos: la barra queda más alta respecto a tu cuerpo, empiezas con menos recorrido y la espalda más vertical. Muy buena estructura para el peso muerto.'); add('bench', -1, 'Brazos largos: la barra recorre más camino. Un agarre algo más abierto y un buen arco reducen el recorrido.'); add('other', -1, 'Press militar y fondos: más recorrido que la media, cuestan más.'); }
+  if (arm != null && arm < -T) { add('bench', 1, 'Brazos cortos: poco recorrido en el press de banca. Es de los ejercicios donde más ventaja tienes.'); add('deadlift', -1, 'Brazos cortos: tienes que bajar más la cadera o tumbar más la espalda para llegar a la barra. Prueba el sumo o la barra hexagonal.'); add('other', 1, 'Press militar y fondos: recorrido corto, suelen ir bien.'); }
+  if (torso != null && torso > T) { add('squat', 1, 'Tronco largo: te ayuda a mantener el pecho alto en la sentadilla.'); add('deadlift', -1, 'Tronco largo: la palanca sobre la espalda es mayor en el peso muerto. Cuida la posición de la espalda.'); }
+  if (torso != null && torso < -T) add('squat', -1, 'Tronco corto: tenderás a inclinarte más en la sentadilla. La barra alta y el tacón te ayudan.');
+  if (leg != null && leg > T && !(fem != null && fem > T)) add('squat', -1, 'Piernas largas: más recorrido en la sentadilla y el peso muerto.');
+  if (leg != null && leg < -T) add('squat', 1, 'Piernas cortas: menos recorrido en la sentadilla.');
+  // Cifras del modelo de palancas
+  const avg = { H: p.H }; for (const [k] of PROF_FIELDS) avg[k] = RATIO[k] * p.H;
+  const sq = skModel(p, 'squat').info.lean, sqA = skModel(avg, 'squat').info.lean, dl = skModel(p, 'deadlift').info, dlA = skModel(avg, 'deadlift').info;
+  const romB = Math.round((p.upper + p.fore) * .62), romA = Math.round((avg.upper + avg.fore) * .62);
+  const names = { squat: 'Sentadilla', deadlift: 'Peso muerto', bench: 'Press de banca', other: 'Otros ejercicios' };
+  const nums = { squat: `Inclinación del tronco al paralelo: ${Math.round(sq)}° (media ${Math.round(sqA)}°)`, deadlift: `Espalda al despegar: ${Math.round(dl.back)}° sobre la horizontal (media ${Math.round(dlA.back)}°)`, bench: `Recorrido de la barra: unos ${romB} cm (media ${romA} cm)`, other: '' };
+  const verdict = ex => { const s = L[ex].reduce((a, [v]) => a + v, 0); return s > 0 ? '<b class="pa-good">Te favorece</b>' : s < 0 ? '<b class="pa-bad">Te cuesta más</b>' : '<b class="pa-mid">Neutro</b>'; };
+  let h = `<h4>Qué dicen tus medidas</h4><div class="pa-rows">${rows.map(([n, r, w]) => `<div><span>${n}</span><b>${w}</b><small>${pctTxt(r)} que la media</small></div>`).join('')}</div>`;
+  for (const ex of ['squat', 'deadlift', 'bench', 'other']) {
+    if (!L[ex].length && ex === 'other') continue;
+    h += `<div class="pa-ex"><div class="pa-h"><span>${names[ex]}</span>${verdict(ex)}</div>${nums[ex] ? `<small>${nums[ex]}</small>` : ''}<ul>${L[ex].length ? L[ex].map(([s, t]) => `<li class="${s > 0 ? 'up' : 'down'}">${esc(t)}</li>`).join('') : '<li>Tus proporciones aquí están en la media.</li>'}</ul></div>`;
+  }
+  h += `<p class="pa-note">Son tendencias generales: la técnica, la movilidad y la fuerza pesan más que las palancas. Rellena los segmentos que te falten para un análisis más completo.</p>`;
+  return h;
 }
 
 // ---------- Guía para grabar ----------
