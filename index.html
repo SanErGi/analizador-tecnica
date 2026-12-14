@@ -157,12 +157,13 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
           <h3>1. Elige el ejercicio</h3>
           <div class="chips" id="chips" role="group" aria-label="Ejercicio"></div>
           <details class="guide" id="guide" open><summary>Cómo grabar</summary><div id="guideBody"></div></details>
-          <details class="prof" id="profBox"><summary>Tus medidas <span id="profSum"></span></summary>
+          <details class="prof" id="profBox" open><summary>Tus medidas y tu esqueleto <span id="profSum"></span></summary>
             <form id="profForm">
+              <div class="skelwrap" style="margin-top:0"><div class="chips" id="skelPoses" role="group" aria-label="Postura"><button type="button" class="chip" data-p="stand">De pie</button><button type="button" class="chip" data-p="squat">Sentadilla</button><button type="button" class="chip" data-p="deadlift">Peso muerto</button></div><div id="skel"></div><p id="skelTxt"></p></div>
+
               <p>Con tu altura te doy las correcciones en centímetros. Si además pones la longitud de tus segmentos (mide de lado, con una cinta), ajusto lo que es normal para tus proporciones: por ejemplo, con el muslo largo es normal inclinar más el tronco en la sentadilla. Se guarda solo en este dispositivo.</p>
               <label><span>Altura <small>en cm</small></span><input type="number" inputmode="numeric" min="120" max="230" id="pHeight" placeholder="cm"></label>
               <div id="profFields"></div>
-              <div class="skelwrap"><div class="chips" id="skelPoses" role="group" aria-label="Postura"><button type="button" class="chip" data-p="stand">De pie</button><button type="button" class="chip" data-p="squat">Sentadilla</button><button type="button" class="chip" data-p="deadlift">Peso muerto</button></div><div id="skel"></div><p id="skelTxt"></p></div>
               <div class="controls"><button class="btn sec" type="submit">Guardar</button><button class="btn sec" type="button" id="profMeasure" disabled>Medir desde mi vídeo</button><button class="btn sec" type="button" id="profClear">Borrar</button></div>
               <p class="status" id="profMsg"></p>
             </form>
@@ -277,7 +278,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
     <p class="tips">Si has subido un vídeo, toca una repetición o un punto del gráfico para ir a ese momento del vídeo. El análisis mide ángulos en 2D a partir de la imagen, así que funciona mejor con la cámara quieta, de perfil y a la altura de la cadera. Es una ayuda orientativa: no detecta la curvatura de la espalda ni sustituye a un entrenador.</p>
   </div>
 </section>
-<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo.</div></footer>
+<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 09:00</div></footer>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
@@ -1641,7 +1642,12 @@ chartObs.observe($('chart'));
 }
 
 // App instalable: guarda la app para abrirla sin conexión (solo cuando está publicada en una web)
-if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('Sin modo sin conexión:', e)));
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) addEventListener('load', () => {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(e => console.warn('Sin modo sin conexión:', e));
+  // Si llega una versión nueva de la app, se recarga una vez para mostrarla
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !sessionStorage.getItem('tecnica-reload')) { sessionStorage.setItem('tecnica-reload', '1'); location.reload(); } });
+});
 </script>
 </body>
 </html>

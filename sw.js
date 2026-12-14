@@ -2,7 +2,7 @@
 // La página siempre se pide primero a la red (para recibir mejoras) y, si no hay red, sale de la caché.
 // Las librerías llevan la versión en la dirección, así que se sirven de la caché.
 // El detector de postura (.task) no se guarda aquí: la app ya lo guarda en el navegador.
-const CACHE = 'tecnica-v1';
+const CACHE = 'tecnica-v2';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 // Librerías que la app necesita sí o sí: se guardan al instalar, para que funcione sin red desde la primera vez
 const PRE = ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/vision_bundle.mjs',
@@ -22,7 +22,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET' || req.url.endsWith('.task')) return;
   const url = new URL(req.url);
   if (url.origin === location.origin) {
-    e.respondWith(fetch(req).then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); } return res; })
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); } return res; })
       .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
   } else if (LIBS.test(req.url)) {
     e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(res => {
