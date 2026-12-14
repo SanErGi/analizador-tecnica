@@ -159,10 +159,24 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
 .hudcheck{position:absolute;top:12px;left:12px;margin:0;padding:10px 14px;list-style:none;background:rgba(8,19,32,.85);border-radius:14px;color:#fff;font:600 15px Outfit,sans-serif;pointer-events:none}
 .hudcheck li{margin:3px 0}.hudcheck li.ok::before{content:"✓ ";color:#4fb3e8}.hudcheck li.no::before{content:"✗ ";color:#ff7a1a}
 .fix .meas{display:block;margin-top:6px;font-weight:600;color:var(--ink)}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:center;gap:4px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:rgba(11,23,38,.96);backdrop-filter:blur(8px);border-top:1px solid #23405f}
+.tabs button{flex:1;max-width:180px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 4px;border:0;border-radius:12px;background:none;color:#9fb6cc;font:600 13px Inter,sans-serif;cursor:pointer;position:relative}
+.tabs svg{width:24px;height:24px}
+.tabs button[aria-current=page]{color:#fff;background:#173251}
+.tabs button[aria-current=page] svg{color:var(--sky)}
+.tabs .dot{position:absolute;top:6px;right:calc(50% - 20px);width:9px;height:9px;border-radius:50%;background:var(--acc)}
+body{padding-bottom:84px}
+.empty{padding:60px 0}.empty p{color:var(--soft);max-width:60ch;margin:10px 0 18px}
+.top.body{min-height:calc(100vh - 84px)}
+.top.body .prof{max-width:640px;border:1px solid #2a4562;border-radius:14px;background:rgba(8,19,32,.35);padding:14px 0 0}
+.skh{font:600 18px Outfit,sans-serif;color:#fff;margin:0}
+.profsum{margin:0 14px 6px!important;color:#9fb6cc;font-size:14px}
+@media(min-width:900px){.tabs{top:0;bottom:auto;border-top:0;border-bottom:1px solid #23405f;padding:6px 8px}.tabs button{flex-direction:row;justify-content:center;gap:8px;font-size:15px;padding:10px}.tabs svg{width:20px;height:20px}.tabs .dot{top:8px;right:10px}body{padding-bottom:0;padding-top:58px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
+<div class="view" id="view-analizar">
 <section class="top">
   <div class="wrap">
     <h1>Analizador de técnica</h1>
@@ -173,17 +187,6 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
           <h3>1. Elige el ejercicio</h3>
           <div class="chips" id="chips" role="group" aria-label="Ejercicio"></div>
           <details class="guide" id="guide" open><summary>Cómo grabar</summary><div id="guideBody"></div></details>
-          <details class="prof" id="profBox" open><summary>Tus medidas y tu esqueleto <span id="profSum"></span></summary>
-            <form id="profForm">
-              <div class="skelwrap" style="margin-top:0"><div class="chips" id="skelPoses" role="group" aria-label="Postura"><button type="button" class="chip" data-p="stand">De pie</button><button type="button" class="chip" data-p="squat">Sentadilla</button><button type="button" class="chip" data-p="deadlift">Peso muerto</button></div><div id="skel"></div><p id="skelTxt"></p><div id="profAnalysis"></div></div>
-
-              <p>Con tu altura te doy las correcciones en centímetros. Si además pones la longitud de tus segmentos (mide de lado, con una cinta), ajusto lo que es normal para tus proporciones: por ejemplo, con el muslo largo es normal inclinar más el tronco en la sentadilla. Se guarda solo en este dispositivo.</p>
-              <label><span>Altura <small>en cm</small></span><input type="number" inputmode="numeric" min="120" max="230" id="pHeight" placeholder="cm"></label>
-              <div id="profFields"></div>
-              <div class="controls"><button class="btn sec" type="submit">Guardar</button><button class="btn sec" type="button" id="profMeasure" disabled>Medir desde mi vídeo</button><button class="btn sec" type="button" id="profClear">Borrar</button></div>
-              <p class="status" id="profMsg"></p>
-            </form>
-          </details>
         </div>
         <div class="step">
           <h3>2. Elige cómo</h3>
@@ -254,25 +257,19 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
     </div>
   </div>
 </section>
+</div>
 
+<div class="view" id="view-resultados" hidden>
+<section class="empty" id="noRes"><div class="wrap"><h2>Aún no hay resultados</h2><p>Analiza un vídeo o una serie con la cámara en la pestaña «Analizar» y aquí verás la nota, los fallos, tu movimiento en 3D y cada repetición.</p><button class="btn pri" data-go="analizar">Ir a Analizar</button></div></section>
 <section id="results" hidden>
   <div class="wrap">
-    <div id="warns"></div>
     <div class="verdict">
       <div class="score" id="score">–</div>
       <div><h2 id="vTitle"></h2><p id="vSub"></p></div>
     </div>
-    <div class="cols">
-      <div>
-        <h2 class="sec">Qué corregir</h2>
-        <div id="fixes"></div>
-      </div>
-      <div id="chartCol">
-        <h2 class="sec" id="chartTitle">Recorrido</h2>
-        <svg id="chart" role="img" aria-label="Ángulo a lo largo del vídeo"></svg>
-        <div class="legend"><span><i style="background:var(--sky)"></i>Repetición correcta</span><span><i style="background:var(--acc)"></i>Mejorable</span><span><i style="background:var(--bad)"></i>Revisar</span></div>
-      </div>
-    </div>
+    <div id="warns"></div>
+    <h2 class="sec">Qué corregir</h2>
+    <div id="fixes"></div>
     <div id="v3d">
       <h2 class="sec" style="margin-top:34px">Tu movimiento en 3D</h2>
       <p class="hint3d">Arrastra para girar alrededor del muñeco, pellizca o usa la rueda para acercarte. Los tramos en naranja o rojo son los momentos con fallos.</p>
@@ -291,10 +288,40 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
       <h2 class="sec" style="margin-top:34px">Repeticiones</h2>
       <div class="reps" id="reps"></div>
     </div>
-    <p class="tips">Si has subido un vídeo, toca una repetición o un punto del gráfico para ir a ese momento del vídeo. El análisis mide ángulos en 2D a partir de la imagen, así que funciona mejor con la cámara quieta, de perfil y a la altura de la cadera. Es una ayuda orientativa: no detecta la curvatura de la espalda ni sustituye a un entrenador.</p>
+    <div id="chartCol" style="margin-top:34px">
+        <h2 class="sec" id="chartTitle">Recorrido</h2>
+        <svg id="chart" role="img" aria-label="Ángulo a lo largo del vídeo"></svg>
+        <div class="legend"><span><i style="background:var(--sky)"></i>Repetición correcta</span><span><i style="background:var(--acc)"></i>Mejorable</span><span><i style="background:var(--bad)"></i>Revisar</span></div>
+      </div>
+    <p class="tips">Toca una repetición o un punto del gráfico para ver ese momento en el muñeco 3D (y en el vídeo, en la pestaña «Analizar»). El análisis mide ángulos en 2D a partir de la imagen, así que funciona mejor con la cámara quieta, de perfil y a la altura de la cadera. Es una ayuda orientativa: no detecta la curvatura de la espalda ni sustituye a un entrenador.</p>
   </div>
 </section>
-<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 10:45</div></footer>
+</div>
+
+<div class="view" id="view-cuerpo" hidden>
+<section class="top body"><div class="wrap">
+  <h1>Mi cuerpo</h1>
+  <p class="lead">Tus medidas, tu esqueleto y lo que dicen tus proporciones de cada ejercicio. Se guarda solo en este dispositivo y sirve para darte las correcciones en centímetros.</p>
+          <div class="prof" id="profBox"><p class="profsum" id="profSum"></p>
+            <form id="profForm">
+
+              <p>Con tu altura te doy las correcciones en centímetros. Si además pones la longitud de tus segmentos (mide de lado, con una cinta), ajusto lo que es normal para tus proporciones: por ejemplo, con el muslo largo es normal inclinar más el tronco en la sentadilla. Se guarda solo en este dispositivo.</p>
+              <label><span>Altura <small>en cm</small></span><input type="number" inputmode="numeric" min="120" max="230" id="pHeight" placeholder="cm"></label>
+              <div id="profFields"></div>
+              <div class="controls"><button class="btn sec" type="submit">Guardar</button><button class="btn sec" type="button" id="profMeasure" disabled>Medir desde mi vídeo</button><button class="btn sec" type="button" id="profClear">Borrar</button></div>
+              <p class="status" id="profMsg"></p>
+              <h3 class="skh">Tu esqueleto</h3><div class="skelwrap" style="margin-top:22px"><div class="chips" id="skelPoses" role="group" aria-label="Postura"><button type="button" class="chip" data-p="stand">De pie</button><button type="button" class="chip" data-p="squat">Sentadilla</button><button type="button" class="chip" data-p="deadlift">Peso muerto</button></div><div id="skel"></div><p id="skelTxt"></p><div id="profAnalysis"></div></div>
+            </form>
+          </div>
+</div></section>
+</div>
+
+<nav class="tabs" id="tabs" aria-label="Secciones">
+  <button data-v="analizar" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3v13H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>Analizar</button>
+  <button data-v="resultados"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Resultados<i class="dot" id="resDot" hidden></i></button>
+  <button data-v="cuerpo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 9h14M12 9v6m0 0-4 7m4-7 4 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Mi cuerpo</button>
+</nav>
+<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 12:40</div></footer>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
@@ -700,7 +727,8 @@ function renderProfile() {
   $('pHeight').value = PROF_RAW.height || '';
   for (const [k] of PROF_FIELDS) { const el = $('p_' + k); el.value = PROF_RAW[k] || ''; el.placeholder = ok ? '≈ ' + Math.round(RATIO[k] * H) : 'cm'; }
   const p = profile();
-  $('profSum').textContent = !p ? 'Opcional: con tu altura te doy las correcciones en centímetros' : `${p.H} cm${p.custom ? ' · con tus proporciones' : ''} · correcciones en centímetros`;
+  $('profSum').textContent = !p ? '' : `${p.H} cm${p.custom ? ' · con tus proporciones' : ''} · correcciones en centímetros`;
+  $('profSum').hidden = !p;
   $('profMeasure').disabled = !ok || !frames.some(fr => fr.lm);
   renderSkeleton();
   $('profAnalysis').innerHTML = profileAnalysis(p);
@@ -1356,6 +1384,24 @@ function liveAnalyze(now) {
   }
 }
 
+
+// ---------- Pestañas ----------
+let view = 'analizar';
+function showView(v, push = true) {
+  if (!['analizar', 'resultados', 'cuerpo'].includes(v)) v = 'analizar';
+  view = v;
+  for (const id of ['analizar', 'resultados', 'cuerpo']) $('view-' + id).hidden = id !== v;
+  for (const b of $('tabs').children) b.toggleAttribute('aria-current', b.dataset.v === v), b.dataset.v === v && b.setAttribute('aria-current', 'page');
+  if (v === 'resultados') { $('resDot').hidden = true; $('noRes').hidden = !!result; if (result) requestAnimationFrame(drawChart); }
+  if (v === 'cuerpo') renderSkeleton();
+  if (push && location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
+  window.scrollTo(0, 0);
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showView(b.dataset.v); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) showView(b.dataset.go); });
+addEventListener('hashchange', () => showView(location.hash.slice(1), false));
+showView(location.hash.slice(1) || 'analizar', false);
+
 // ---------- Resultados ----------
 function renderResults() {
   $('results').hidden = false;
@@ -1376,6 +1422,8 @@ function renderResults() {
   drawChart();
   showEnd();
   render3D();
+  $('noRes').hidden = true;
+  if (view !== 'resultados') $('resDot').hidden = false;
 }
 
 // ---------- Maniquí 3D ----------
@@ -1716,17 +1764,18 @@ function showEnd() {
       : `<div class="ok">${okFig}<div><b>No he visto fallos en lo que puedo medir</b><span>Profundidad, ángulos, posición de rodillas y tronco, y ritmo dentro de lo esperado.</span></div></div>`}</div>
     <div class="row"><button class="btn pri" id="endMore">Ver el informe completo</button><button class="btn sec" id="endReplay">Ver el vídeo con el esqueleto</button></div>`;
   box.hidden = false;
-  $('endMore').onclick = () => { box.hidden = true; $('results').scrollIntoView({ behavior: 'smooth' }); };
+  $('endMore').onclick = () => { box.hidden = true; showView('resultados'); };
   $('endReplay').hidden = !video.getAttribute('src');
   $('endReplay').onclick = () => { box.hidden = true; video.currentTime = 0; video.play().catch(() => {}); };
 }
 video.addEventListener('ended', () => { if (!busy && result) showEnd(); });
 video.addEventListener('play', () => { if (!busy) $('end').hidden = true; });
 $('reps').addEventListener('click', ev => {
-  const b = ev.target.closest('.rep'); if (!b || !video.getAttribute('src')) return;
+  const b = ev.target.closest('.rep'); if (!b || !result) return;
   const rep = result.reps[+b.dataset.k];
   const t = rep.issues.length ? rep.issues[0].t : rep.tTurn;
-  video.pause(); video.currentTime = t; $('stage').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (video.getAttribute('src')) { video.pause(); video.currentTime = t; }
+  if (T3 && T3.seq && !$('v3d').hidden) { T3.playing = false; $('t3play').textContent = 'Reproducir'; pose3(t); $('v3d').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 });
 
 let chartCursor = null;
@@ -1751,7 +1800,7 @@ function drawChart() {
   const cur = svg.querySelector('#cur');
   chartCursor = t => { const x = X(t); cur.setAttribute('x1', x); cur.setAttribute('x2', x); };
   chartCursor(video.currentTime);
-  svg.onclick = ev => { if (!video.getAttribute('src')) return; const rc = svg.getBoundingClientRect(); const t = (ev.clientX - rc.left - pad.l) / (rc.width - pad.l - pad.r) * dur; video.pause(); video.currentTime = Math.max(0, Math.min(dur, t)); };
+  svg.onclick = ev => { if (!video.getAttribute('src')) return; const rc = svg.getBoundingClientRect(); const t = (ev.clientX - rc.left - pad.l) / (rc.width - pad.l - pad.r) * dur; video.pause(); video.currentTime = Math.max(0, Math.min(dur, t)); if (T3 && T3.seq) pose3(Math.max(0, Math.min(dur, t))); };
 }
 const chartObs = new ResizeObserver(() => { if (result) drawChart(); });
 chartObs.observe($('chart'));
