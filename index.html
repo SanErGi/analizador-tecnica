@@ -294,7 +294,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
     <p class="tips">Si has subido un vídeo, toca una repetición o un punto del gráfico para ir a ese momento del vídeo. El análisis mide ángulos en 2D a partir de la imagen, así que funciona mejor con la cámara quieta, de perfil y a la altura de la cadera. Es una ayuda orientativa: no detecta la curvatura de la espalda ni sustituye a un entrenador.</p>
   </div>
 </section>
-<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 09:20</div></footer>
+<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 10:45</div></footer>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
@@ -302,8 +302,8 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
 // Análisis de técnica a partir de los 33 puntos de MediaPipe Pose.
 // Sin dependencias: se puede probar en Node.
 
-const L = { nose: 0, sh: 11, el: 13, wr: 15, hip: 23, kn: 25, an: 27, heel: 29, toe: 31 };
-const R = { nose: 0, sh: 12, el: 14, wr: 16, hip: 24, kn: 26, an: 28, heel: 30, toe: 32 };
+const L = { nose: 0, sh: 11, el: 13, wr: 15, pk: 17, ix: 19, hip: 23, kn: 25, an: 27, heel: 29, toe: 31 };
+const R = { nose: 0, sh: 12, el: 14, wr: 16, pk: 18, ix: 20, hip: 24, kn: 26, an: 28, heel: 30, toe: 32 };
 
 const deg = r => r * 180 / Math.PI;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -363,6 +363,11 @@ function features(lm, w, h) {
   const torso = dist(P.sh, P.hip) || 1, thigh = dist(P.hip, P.kn) || 1, shin = dist(P.kn, P.an) || 1;
   const shL = p(11), shR = p(12), hipL = p(23), hipR = p(24), knL = p(25), knR = p(26), anL = p(27), anR = p(28);
   const frontal = Math.abs(shL.x - shR.x) / torso > 0.55;
+  // Press de banca de lado (calibrado con MBP): mano respecto al antebrazo y brazo respecto al tronco
+  const hand = { x: (P.ix.x + P.pk.x) / 2, y: (P.ix.y + P.pk.y) / 2 }, ux = (P.sh.x - P.hip.x) / torso, uy = (P.sh.y - P.hip.y) / torso;
+  const along = q => ((q.x - P.sh.x) * ux + (q.y - P.sh.y) * uy) / torso;
+  let hS = Math.atan2(hand.y - P.wr.y, hand.x - P.wr.x) - Math.atan2(P.wr.y - P.el.y, P.wr.x - P.el.x);
+  while (hS > Math.PI) hS -= 2 * Math.PI; while (hS < -Math.PI) hS += 2 * Math.PI; hS = deg(hS) * (Math.sign(ux) || 1);
 
   const f = {
     side: S === L ? 'izquierdo' : 'derecho', facing, frontal,
@@ -391,6 +396,8 @@ function features(lm, w, h) {
     armAbd: (angle(hipL, shL, p(13)) + angle(hipR, shR, p(14))) / 2,
     elbow2: (angle(shL, p(13), p(15)) + angle(shR, p(14), p(16))) / 2,
     shSpan: Math.abs(shL.x - shR.x) / (Math.abs((shL.y + shR.y) / 2 - (hipL.y + hipR.y) / 2) || 1),  // >0: rodilla por delante de la punta del pie
+    hand2: (angle(p(13), p(15), { x: (p(17).x + p(19).x) / 2, y: (p(17).y + p(19).y) / 2 }) + angle(p(14), p(16), { x: (p(18).x + p(20).x) / 2, y: (p(18).y + p(20).y) / 2 })) / 2,
+    handA: angle(P.el, P.wr, hand), hS, arm3: angle(P.hip, P.sh, P.el), elAlong: along(P.el), wrAlong: along(P.wr), wrOverEl: ((P.wr.x - P.el.x) * ux + (P.wr.y - P.el.y) * uy) / torso,
     hipY: P.hip.y / torso,                               // altura de la cadera en unidades de tronco
     wristToShoulder: Math.hypot(P.wr.x - P.sh.x, P.wr.y - P.sh.y) / torso,
   };
@@ -458,6 +465,34 @@ const cmTxt = v => `unos ${Math.max(1, Math.round(v))} cm`;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // Muslo largo respecto al tronco => más inclinación normal en sentadilla y peso muerto (en grados)
 const leanAdj = (prof, k) => prof && prof.custom ? clamp(k * (prof.thigh / prof.torso - RATIO.thigh / RATIO.torso), -8, 10) : 0;
+
+// Modelos lineales calibrados con el dataset MBP (vista lateral, ~2.100 clips, validación por personas).
+// Puntuación > umbral => aviso. Umbral elegido para ~8 % de falsas alarmas en repeticiones correctas. Rasgos calculados igual que en la app (suavizados).
+const BENCH_SIDE = {
+  flare: { f: ['elbB', 'wrAlongB', 'armMax', 'elAlongB', 'elbT', 'wrOverEl'], mu: [60.412, -0.238, 74.629, -0.3472, 159.3056, 0.0465], sd: [29.1742, 0.1995, 23.2199, 0.1424, 17.7317, 0.1578], w: [-0.3105, 0.2874, 0.1512, 0.4134, 0.1744, 0.2481, -0.277], thr: 0.412 },
+  wrist: { f: ['hS', 'handMean', 'handT', 'hST'], mu: [10.0766, 164.6949, 162.9136, 10.7934], sd: [10.1896, 7.9643, 14.7264, 18.2742], w: [0.2479, -0.3465, -0.2178, 0.3076, 0.2241], thr: 0.7978 },
+};
+// Vista desde detrás (MBP, ~3.700 clips): barra inclinada, codos abiertos, muñecas dobladas y hombros adelantados
+const BENCH_REAR = {
+  tilt: { f: ['tiltMax', 'tiltMed', 'tiltB'], mu: [0.2532, 0.052, 0.0627], sd: [0.412, 0.0494, 0.0705], w: [1.1296, 0.4125, 0.0998, 0.53], thr: 1.056 },
+  flare: { f: ['abdMed', 'abdB', 'abdMax', 'elbB'], mu: [88.1611, 101.9662, 103.0389, 110.623], sd: [12.4495, 16.2682, 15.8971, 17.6045], w: [0.2337, 0.032, 0.5762, -0.3674, -0.2253], thr: 0.6823 },
+  wrist: { f: ['handB', 'handMed', 'handT', 'abdB'], mu: [167.6817, 168.4431, 168.968, 89.6934], sd: [6.4008, 4.5903, 6.1992, 17.5736], w: [-0.2381, -0.3639, 0.2279, -0.5615, 0.2242], thr: 0.8776 },
+  scap: { f: ['elbT', 'spanD', 'spanT', 'tiltMax'], mu: [172.0527, 0.4731, 2.0774, 0.1925], sd: [5.0872, 4.492, 4.4748, 0.2606], w: [0.9482, 0.5285, 0.4917, 0.4023, -0.75], thr: 0.1153 },
+};
+function benchRearFeats(F, start, end) {
+  const md = a => { a = a.filter(Number.isFinite).sort((p, q) => p - q); return a[a.length >> 1]; };
+  let b = start, t = start; for (let i = start; i <= end; i++) { if (F.elbow2[i] < F.elbow2[b]) b = i; if (F.elbow2[i] > F.elbow2[t]) t = i; }
+  const bent = []; for (let i = start; i <= end; i++) if (F.elbow2[i] < 150) bent.push(i);
+  const tl = seg(F.barTilt, start, end);
+  return { b, t, x: { tiltMax: Math.max(...tl.map(Math.abs)), tiltMed: Math.abs(md(tl)), tiltSigned: md(tl), tiltB: Math.abs(F.barTilt[b]), abdMed: md((bent.length ? bent : [b]).map(i => F.armAbd[i])), abdB: F.armAbd[b], abdMax: max(seg(F.armAbd, start, end)),
+    elbB: F.elbow2[b], elbT: F.elbow2[t], handMed: md(seg(F.hand2, start, end)), handT: F.hand2[t], handB: F.hand2[b], spanT: F.shSpan[t], spanD: F.shSpan[t] - F.shSpan[b] } };
+}
+const lin = (m, x) => m.w[m.f.length] + m.f.reduce((s, k, j) => s + (x[k] - m.mu[j]) / m.sd[j] * m.w[j], 0);
+function benchSideFeats(F, start, end) {
+  let b = start, t = start; for (let i = start; i <= end; i++) { if (F.elbow[i] < F.elbow[b]) b = i; if (F.elbow[i] > F.elbow[t]) t = i; }
+  const med = k => { const a = seg(F[k], start, end).sort((p, q) => p - q); return a[a.length >> 1]; }, mean = k => { const a = seg(F[k], start, end); return a.reduce((p, q) => p + q, 0) / a.length; };
+  return { b, t, x: { elbB: F.elbow[b], elbT: F.elbow[t], wrAlongB: F.wrAlong[b], elAlongB: F.elAlong[b], armMax: max(seg(F.arm3, start, end)), wrOverEl: med('wrOverEl'), hS: med('hS'), handMean: mean('handA'), handT: F.handA[t], hST: F.hS[t] } };
+}
 
 const RULES = {
   squat(F, r, t) {
@@ -536,11 +571,13 @@ const RULES = {
       // Vista desde detrás. Umbrales calibrados con el dataset MBP (≈5% de falsas alarmas en repeticiones correctas).
       const top = Math.max(F.elbow2[start], F.elbow2[end]);
       if (top < 150) out.push(issue('lockout', 1, 'No extiendes los brazos arriba', 'Termina cada repetición con los brazos estirados del todo, con la barra encima de los hombros.', F.elbow2[start] < F.elbow2[end] ? start : end));
-      const tilts = seg(F.barTilt, start, end).sort((a, b) => a - b), tm = tilts[tilts.length >> 1];
-      if (Math.abs(tm) > 0.09) out.push(issue('tilt', 1, 'La barra va inclinada', `Un lado de la barra baja más que el otro (lo verás en el dibujo). Agarra la barra a la misma distancia del centro (usa las marcas) y empuja con los dos brazos por igual.`, turn, F.prof ? `Un lado queda ${cmTxt(Math.abs(tm) * F.prof.shoulders)} más bajo que el otro.` : null));
-      const bentIdx = []; for (let i = start; i <= end; i++) if (F.elbow2[i] < 150) bentIdx.push(i);
-      const abd = (bentIdx.length ? bentIdx : [turn]).map(i => F.armAbd[i]).sort((a, b) => a - b), am = abd[abd.length >> 1];
-      if (am > 102) out.push(issue('flare', 1, 'Abres demasiado los codos', 'Al bajar, los codos deben quedar a unos 45-70° del cuerpo, no en cruz. Mete un poco los codos y baja la barra hacia la parte baja del pecho.', turn));
+      const br = benchRearFeats(F, start, end), X = br.x, tm = X.tiltSigned;
+      if (Object.values(X).every(Number.isFinite)) {
+        if (lin(BENCH_REAR.tilt, X) > BENCH_REAR.tilt.thr) out.push(issue('tilt', 1, 'La barra va inclinada', `Un lado de la barra baja más que el otro (lo verás en el dibujo). Agarra la barra a la misma distancia del centro (usa las marcas) y empuja con los dos brazos por igual.`, turn, F.prof ? `Un lado llega a quedar ${cmTxt(X.tiltMax * F.prof.shoulders)} más bajo que el otro.` : null));
+        if (lin(BENCH_REAR.flare, X) > BENCH_REAR.flare.thr) out.push(issue('flare', 1, 'Abres demasiado los codos', 'Al bajar, los codos deben quedar a unos 45-70° del cuerpo, no en cruz. Mete un poco los codos y baja la barra hacia la parte baja del pecho.', br.b));
+        if (lin(BENCH_REAR.wrist, X) > BENCH_REAR.wrist.thr) out.push(issue('wrist', 1, 'Parece que doblas las muñecas hacia atrás', 'Coloca la barra en la base de la palma, sobre el antebrazo, con la muñeca recta.', br.b));
+        if (lin(BENCH_REAR.scap, X) > BENCH_REAR.scap.thr) out.push(issue('scap', 1, 'Parece que despegas los hombros del banco arriba', 'Mantén las escápulas juntas y hacia abajo durante toda la repetición. Arriba, termina con los brazos estirados pero sin «empujar» los hombros hacia la barra.', br.t));
+      }
       if (F.t[turn] - F.t[start] < 0.45) out.push(issue('tempo', 1, 'Bajas muy deprisa', 'Baja la barra en un segundo o más y sin rebotar en el pecho.', start));
       return out;
     }
@@ -551,6 +588,12 @@ const RULES = {
     const lift = argBy(F.hipY, start, end, (a, b) => a < b);
     if (base - F.hipY[lift] > 0.12) out.push(issue('hips', 2, 'Levantas los glúteos del banco', 'Mantén los glúteos apoyados todo el tiempo. Empuja con las piernas hacia el suelo, pero sin despegar la cadera.', lift, F.prof ? `La cadera sube ${cmTxt((base - F.hipY[lift]) * F.prof.torso)} sobre el banco.` : null));
     if (F.t[turn] - F.t[start] < 0.45) out.push(issue('tempo', 1, 'Bajas muy deprisa', 'Baja la barra en un segundo o más y sin rebotar en el pecho.', start));
+    // Codos abiertos y muñecas dobladas (modelos MBP, vista lateral)
+    const bs = benchSideFeats(F, start, end);
+    if (Object.values(bs.x).every(Number.isFinite)) {
+      if (lin(BENCH_SIDE.flare, bs.x) > BENCH_SIDE.flare.thr) out.push(issue('flare', 1, 'Parece que abres mucho los codos', 'Desde el lateral, el codo debería quedar algo por debajo de la barra y hacia los pies, a unos 45-70° del cuerpo. Mete un poco los codos.', bs.b));
+      if (lin(BENCH_SIDE.wrist, bs.x) > BENCH_SIDE.wrist.thr) out.push(issue('wrist', 1, 'Parece que doblas la muñeca hacia atrás', 'Coloca la barra en la base de la palma, sobre el antebrazo, con la muñeca recta. Así el empuje va en línea y proteges la muñeca.', bs.t));
+    }
     return out;
   },
   row(F, r) {
@@ -588,7 +631,7 @@ function analyze(exKey, frames, prof) {
     result.warnings.push('No se ve bien a la persona en buena parte del vídeo. Asegúrate de que el cuerpo entero entra en el encuadre y hay buena luz.');
     if (valid.length < 8) return result;
   }
-  const keys = ['knee', 'hip', 'elbow', 'trunk', 'upperArm', 'hipBelowKnee', 'heelUp', 'wristOverHead', 'wristOverShoulder', 'barFromFoot', 'kneeRatio', 'hipY', 'wristToShoulder', 'kneeOverToe', 'barTilt', 'armAbd', 'elbow2'];
+  const keys = ['knee', 'hip', 'elbow', 'trunk', 'upperArm', 'hipBelowKnee', 'heelUp', 'wristOverHead', 'wristOverShoulder', 'barFromFoot', 'kneeRatio', 'hipY', 'wristToShoulder', 'kneeOverToe', 'barTilt', 'armAbd', 'elbow2', 'handA', 'hS', 'arm3', 'elAlong', 'wrAlong', 'wrOverEl', 'hand2', 'shSpan'];
   const F = { t: frames.map(fr => fr.t), prof: prof || null };
   for (const k of keys) F[k] = smooth(frames.map(fr => (ok(fr) ? fr.f[k] : NaN)), 5);
   F.frontalShare = valid.filter(fr => fr.f.frontal).length / valid.length;
@@ -1540,6 +1583,8 @@ const FIG = {
   drop: { segs: [], guide: 'none', note: 'La bajada es demasiado rápida' },
   tilt: { segs: [['el', 'wr']], both: true, guide: 'barLevel', note: 'Las dos manos deberían estar a la misma altura' },
   flare: { segs: [['sh', 'el']], both: true, guide: 'none', note: 'El brazo se separa demasiado del tronco' },
+  wrist: { segs: [['el', 'wr']], both: true, guide: 'none', note: 'La mano se dobla hacia atrás respecto al antebrazo' },
+  scap: { segs: [['sh', 'el']], both: true, guide: 'none', note: 'Los hombros se adelantan hacia la barra' },
 };
 const SIDES = { izquierdo: { nose: 0, ear: 7, sh: 11, el: 13, wr: 15, hip: 23, kn: 25, an: 27, heel: 29, toe: 31 }, derecho: { nose: 0, ear: 8, sh: 12, el: 14, wr: 16, hip: 24, kn: 26, an: 28, heel: 30, toe: 32 } };
 const OTHER = { izquierdo: 'derecho', derecho: 'izquierdo' };
