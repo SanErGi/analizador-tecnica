@@ -124,6 +124,21 @@ h2.sec{font-size:24px;margin:0 0 14px}
 .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--soft);margin-top:6px}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);font-size:14px}
+.guide,.prof{margin-top:14px;border:1px solid #2a4562;border-radius:14px;background:rgba(8,19,32,.35)}
+.guide summary,.prof summary{cursor:pointer;padding:12px 14px;font:600 16px Outfit,sans-serif;color:#e8f0f8;list-style-position:inside}
+.guide summary::marker,.prof summary::marker{color:var(--sky)}
+.prof summary span{display:block;margin:2px 0 0 18px;font:400 13px Inter,sans-serif;color:#9fb6cc}
+#guideBody,#profForm{padding:0 14px 14px}
+#guideBody svg{width:100%;max-width:420px;display:block;background:#0b1726;border-radius:12px}
+#guideBody ul{margin:10px 0 0;padding-left:20px;color:#b9cde0;font-size:14px}
+#guideBody li{margin:4px 0}
+#profForm label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;color:#e8f0f8;font-size:15px}
+#profForm label small{display:block;color:#8fa6bd;font-size:12px}
+#profForm input{width:90px;font:600 16px Inter,sans-serif;padding:10px;border-radius:10px;border:1px solid #2a4562;background:#0b1726;color:#fff;text-align:right}
+#profForm .controls{margin-top:14px;flex-wrap:wrap}
+.hudcheck{position:absolute;top:12px;left:12px;margin:0;padding:10px 14px;list-style:none;background:rgba(8,19,32,.85);border-radius:14px;color:#fff;font:600 15px Outfit,sans-serif;pointer-events:none}
+.hudcheck li{margin:3px 0}.hudcheck li.ok::before{content:"✓ ";color:#4fb3e8}.hudcheck li.no::before{content:"✗ ";color:#ff7a1a}
+.fix .meas{display:block;margin-top:6px;font-weight:600;color:var(--ink)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -137,7 +152,16 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
         <div class="step">
           <h3>1. Elige el ejercicio</h3>
           <div class="chips" id="chips" role="group" aria-label="Ejercicio"></div>
-          <p id="camTip"></p>
+          <details class="guide" id="guide" open><summary>Cómo grabar</summary><div id="guideBody"></div></details>
+          <details class="prof" id="profBox"><summary>Tus medidas <span id="profSum"></span></summary>
+            <form id="profForm">
+              <p>Con tu altura te doy las correcciones en centímetros. Si además pones la longitud de tus segmentos (mide de lado, con una cinta), ajusto lo que es normal para tus proporciones: por ejemplo, con el muslo largo es normal inclinar más el tronco en la sentadilla. Se guarda solo en este dispositivo.</p>
+              <label><span>Altura <small>en cm</small></span><input type="number" inputmode="numeric" min="120" max="230" id="pHeight" placeholder="cm"></label>
+              <div id="profFields"></div>
+              <div class="controls"><button class="btn sec" type="submit">Guardar</button><button class="btn sec" type="button" id="profMeasure" disabled>Medir desde mi vídeo</button><button class="btn sec" type="button" id="profClear">Borrar</button></div>
+              <p class="status" id="profMsg"></p>
+            </form>
+          </details>
         </div>
         <div class="step">
           <h3>2. Elige cómo</h3>
@@ -152,7 +176,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
             <div class="file" id="fileName">También puedes arrastrarlo al recuadro.</div>
           </div>
           <div id="camPanel" hidden>
-            <p>Coloca el ordenador o el móvil de perfil a 2 o 3 metros, de forma que se te vea entero. Cuento las repeticiones y te aviso de los fallos al terminar cada una.</p>
+            <p>Coloca el móvil como en la guía de arriba. Antes de empezar compruebo que se te ve bien; después cuento las repeticiones y te aviso de los fallos al terminar cada una.</p>
             <div class="controls" style="margin-top:12px"><button class="btn pri" id="camBtn" disabled>Empezar</button><button class="btn sec" id="flipCam">Usar cámara delantera</button></div>
             <div class="controls" style="margin-top:4px"><label><input type="checkbox" id="voice" checked> Avisos por voz</label></div>
           </div>
@@ -194,6 +218,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
               <div class="cnt"><b id="hudReps">0</b><span>reps</span></div>
               <div class="msg" id="hudMsg"></div>
             </div>
+            <ul class="hudcheck" id="hudCheck" hidden></ul>
           </div>
         </div>
         <div class="controls" id="controls" hidden>
@@ -405,7 +430,12 @@ const max = a => Math.max(...a), min = a => Math.min(...a);
 const argBy = (arr, a, b, cmp) => { let k = a; for (let i = a; i <= b; i++) if (Number.isFinite(arr[i]) && cmp(arr[i], arr[k])) k = i; return k; };
 
 // Cada regla devuelve un problema o nada. sev 2 = importante, 1 = leve.
-function issue(code, sev, title, tip, idx) { return { code, sev, title, tip, idx }; }
+function issue(code, sev, title, tip, idx, meas) { return { code, sev, title, tip, idx, meas }; }
+// Medidas de la persona (si las ha dado): centímetros y ajuste por proporciones
+const cmTxt = v => `unos ${Math.max(1, Math.round(v))} cm`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// Muslo largo respecto al tronco => más inclinación normal en sentadilla y peso muerto (en grados)
+const leanAdj = (prof, k) => prof && prof.custom ? clamp(k * (prof.thigh / prof.torso - RATIO.thigh / RATIO.torso), -8, 10) : 0;
 
 const RULES = {
   squat(F, r, t) {
@@ -414,13 +444,15 @@ const RULES = {
     const depth = max(seg(F.hipBelowKnee, start, end));
     const bottom = argBy(F.hipBelowKnee, start, end, (a, b) => a > b);
     
-    if (depth < -0.2) out.push(issue('depth', 2, 'Te falta profundidad', 'Baja hasta que la cadera quede a la altura de la rodilla o por debajo. Si no llegas, reduce el peso o trabaja movilidad de tobillo y cadera.', bottom));
-    else if (depth < -0.05) out.push(issue('depth', 1, 'Te quedas justo por encima del paralelo', 'Unos centímetros más abajo y la cadera quedará a la altura de la rodilla.', bottom));
+    const P = F.prof, dm = P ? `Te faltan ${cmTxt(-depth * P.thigh)} para que la cadera llegue a la altura de la rodilla.` : null;
+    if (depth < -0.2) out.push(issue('depth', 2, 'Te falta profundidad', 'Baja hasta que la cadera quede a la altura de la rodilla o por debajo. Si no llegas, reduce el peso o trabaja movilidad de tobillo y cadera.', bottom, dm));
+    else if (depth < -0.05) out.push(issue('depth', 1, 'Te quedas justo por encima del paralelo', 'Unos centímetros más abajo y la cadera quedará a la altura de la rodilla.', bottom, dm));
     if (!frontal) {
-      const lean = F.trunk[turn];
-      if (lean > 50 && depth < -0.2) out.push(issue('goodmorning', 2, 'Inclinas el tronco en vez de bajar', 'Estás haciendo más bisagra de cadera que sentadilla (tipo «good morning»). Flexiona más las rodillas y baja la cadera entre los talones, con el pecho alto.', turn));
-      else if (lean > 60) out.push(issue('lean', 2, 'El torso se inclina demasiado', 'Mantén el pecho alto y el peso sobre el medio del pie. Empuja las rodillas hacia fuera y hacia delante para quedarte más vertical.', turn));
-      else if (lean > 50) out.push(issue('lean', 1, 'El torso se inclina bastante', 'Algo de inclinación es normal, pero intenta mantener el pecho un poco más alto en el fondo.', turn));
+      const lean = F.trunk[turn], la = leanAdj(P, 60);
+      const lm = `Tu tronco se inclina ${Math.round(lean)}° respecto a la vertical en el fondo` + (la > 2 ? `; con tus proporciones (muslo largo) considero normal hasta ${Math.round(50 + la)}°.` : la < -2 ? `; con tus proporciones (muslo corto) deberías poder ir más vertical, por debajo de ${Math.round(50 + la)}°.` : '.');
+      if (lean > 50 + la && depth < -0.2) out.push(issue('goodmorning', 2, 'Inclinas el tronco en vez de bajar', 'Estás haciendo más bisagra de cadera que sentadilla (tipo «good morning»). Flexiona más las rodillas y baja la cadera entre los talones, con el pecho alto.', turn, lm));
+      else if (lean > 60 + la) out.push(issue('lean', 2, 'El torso se inclina demasiado', 'Mantén el pecho alto y el peso sobre el medio del pie. Empuja las rodillas hacia fuera y hacia delante para quedarte más vertical.', turn, lm));
+      else if (lean > 50 + la) out.push(issue('lean', 1, 'El torso se inclina bastante', 'Algo de inclinación es normal, pero intenta mantener el pecho un poco más alto en el fondo.', turn, lm));
       const base = pct(seg(F.heelUp, Math.max(0, start - 3), start + 2), 0.5);
       const hu = argBy(F.heelUp, start, end, (a, b) => a > b);
       if (F.heelUp[hu] - base > 0.25) out.push(issue('heel', 1, 'Parece que se levantan los talones', 'Reparte el peso por todo el pie y empuja con los talones. Si te pasa siempre, prueba calzado con algo de tacón o trabaja la movilidad de tobillo.', hu));
@@ -446,7 +478,8 @@ const RULES = {
     // Barra lejos de las piernas durante buena parte de la subida (la muñeca se pierde a veces tras los discos: se exige que dure)
     const barSeg = F.barFromFoot.slice(c0, c1 + 1), farShare = barSeg.filter(v => v > 0.6).length / Math.max(1, barSeg.length);
     const far = argBy(F.barFromFoot, c0, c1, (a, b) => a > b);
-    if (farShare > 0.4) out.push(issue('bar', 1, 'La barra se aleja del cuerpo', 'Mantén la barra pegada a las piernas durante toda la subida, como si la arrastraras por las espinillas y los muslos. Activa los dorsales.', far));
+    const P = F.prof;
+    if (farShare > 0.4) out.push(issue('bar', 1, 'La barra se aleja del cuerpo', 'Mantén la barra pegada a las piernas durante toda la subida, como si la arrastraras por las espinillas y los muslos. Activa los dorsales.', far, P ? `Las manos llegan a separarse ${cmTxt(F.barFromFoot[far] * P.torso)} de la línea del medio del pie.` : null));
     const k0 = F.knee[c0], k1 = F.knee[c1], tr0 = F.trunk[c0], tr1 = F.trunk[c1];
     if (k1 - k0 > 25 && tr0 - tr1 > 25) {
       let i = c0; while (i < c1 && F.knee[i] - k0 < 0.7 * (k1 - k0)) i++;
@@ -455,8 +488,9 @@ const RULES = {
     // Posición abajo: tronco por debajo de la horizontal o rodillas muy adelantadas
     const bot = argBy(F.hip, start, end, (a, b) => a < b);
     const trB = F.trunk[bot], knB = F.knee[bot], kot = Math.max(...seg(F.kneeOverToe, Math.max(start, bot - 3), Math.min(end, bot + 3)));
-    if (trB > 90) out.push(issue('roundback', 2, 'El tronco baja por debajo de la horizontal', 'Con las piernas tan rectas y el pecho tan bajo es muy fácil redondear la espalda. Flexiona algo más las rodillas, saca pecho y lleva la cadera atrás solo hasta donde mantengas la espalda recta.', bot));
-    if (kot > 0.1 && knB < 75) out.push(issue('kneesfwd', kot > 0.3 && knB < 65 ? 2 : 1, 'Las rodillas se adelantan demasiado', 'Así el peso muerto se convierte en una sentadilla y la barra tiene que rodear las rodillas. Empuja la cadera hacia atrás, con las espinillas casi verticales y la barra pegada a ellas.', bot));
+    const ra = leanAdj(P, 40);
+    if (trB > 90 + ra) out.push(issue('roundback', 2, 'El tronco baja por debajo de la horizontal', 'Con las piernas tan rectas y el pecho tan bajo es muy fácil redondear la espalda. Flexiona algo más las rodillas, saca pecho y lleva la cadera atrás solo hasta donde mantengas la espalda recta.', bot, `Tu tronco llega a ${Math.round(trB - 90)}° por debajo de la horizontal` + (Math.abs(ra) > 2 ? ` (con tus proporciones considero normal hasta ${Math.round(90 + ra)}° respecto a la vertical).` : '.')));
+    if (kot > 0.1 && knB < 75) out.push(issue('kneesfwd', kot > 0.3 && knB < 65 ? 2 : 1, 'Las rodillas se adelantan demasiado', 'Así el peso muerto se convierte en una sentadilla y la barra tiene que rodear las rodillas. Empuja la cadera hacia atrás, con las espinillas casi verticales y la barra pegada a ellas.', bot, P ? `La rodilla pasa ${cmTxt(kot * P.shin)} por delante de la punta del pie.` : null));
     if (F.t[d1] - F.t[d0] < 0.35) out.push(issue('drop', 1, 'Dejas caer la barra', 'Baja la barra controlada, empujando la cadera hacia atrás y sin soltar la tensión.', d0));
     return out;
   },
@@ -481,7 +515,7 @@ const RULES = {
       const top = Math.max(F.elbow2[start], F.elbow2[end]);
       if (top < 150) out.push(issue('lockout', 1, 'No extiendes los brazos arriba', 'Termina cada repetición con los brazos estirados del todo, con la barra encima de los hombros.', F.elbow2[start] < F.elbow2[end] ? start : end));
       const tilts = seg(F.barTilt, start, end).sort((a, b) => a - b), tm = tilts[tilts.length >> 1];
-      if (Math.abs(tm) > 0.09) out.push(issue('tilt', 1, 'La barra va inclinada', `Un lado de la barra baja más que el otro (lo verás en el dibujo). Agarra la barra a la misma distancia del centro (usa las marcas) y empuja con los dos brazos por igual.`, turn));
+      if (Math.abs(tm) > 0.09) out.push(issue('tilt', 1, 'La barra va inclinada', `Un lado de la barra baja más que el otro (lo verás en el dibujo). Agarra la barra a la misma distancia del centro (usa las marcas) y empuja con los dos brazos por igual.`, turn, F.prof ? `Un lado queda ${cmTxt(Math.abs(tm) * F.prof.shoulders)} más bajo que el otro.` : null));
       const bentIdx = []; for (let i = start; i <= end; i++) if (F.elbow2[i] < 150) bentIdx.push(i);
       const abd = (bentIdx.length ? bentIdx : [turn]).map(i => F.armAbd[i]).sort((a, b) => a - b), am = abd[abd.length >> 1];
       if (am > 102) out.push(issue('flare', 1, 'Abres demasiado los codos', 'Al bajar, los codos deben quedar a unos 45-70° del cuerpo, no en cruz. Mete un poco los codos y baja la barra hacia la parte baja del pecho.', turn));
@@ -493,7 +527,7 @@ const RULES = {
     if (F.elbow[turn] > 110 || F.wristToShoulder[turn] > 0.85) out.push(issue('depth', 2, 'No bajas la barra hasta el pecho', 'Baja controlado hasta rozar el pecho, a la altura del esternón, en cada repetición.', turn));
     const base = F.hipY[start];
     const lift = argBy(F.hipY, start, end, (a, b) => a < b);
-    if (base - F.hipY[lift] > 0.12) out.push(issue('hips', 2, 'Levantas los glúteos del banco', 'Mantén los glúteos apoyados todo el tiempo. Empuja con las piernas hacia el suelo, pero sin despegar la cadera.', lift));
+    if (base - F.hipY[lift] > 0.12) out.push(issue('hips', 2, 'Levantas los glúteos del banco', 'Mantén los glúteos apoyados todo el tiempo. Empuja con las piernas hacia el suelo, pero sin despegar la cadera.', lift, F.prof ? `La cadera sube ${cmTxt((base - F.hipY[lift]) * F.prof.torso)} sobre el banco.` : null));
     if (F.t[turn] - F.t[start] < 0.45) out.push(issue('tempo', 1, 'Bajas muy deprisa', 'Baja la barra en un segundo o más y sin rebotar en el pecho.', start));
     return out;
   },
@@ -522,7 +556,7 @@ const RULES = {
 };
 
 // frames: [{t, f}] con f = features() o null
-function analyze(exKey, frames) {
+function analyze(exKey, frames, prof) {
   const ex = EXERCISES[exKey];
   const vk = ex.vis || 'vis', VIS = 0.4;
   const ok = fr => fr.f && fr.f[vk] > VIS;
@@ -533,7 +567,7 @@ function analyze(exKey, frames) {
     if (valid.length < 8) return result;
   }
   const keys = ['knee', 'hip', 'elbow', 'trunk', 'upperArm', 'hipBelowKnee', 'heelUp', 'wristOverHead', 'wristOverShoulder', 'barFromFoot', 'kneeRatio', 'hipY', 'wristToShoulder', 'kneeOverToe', 'barTilt', 'armAbd', 'elbow2'];
-  const F = { t: frames.map(fr => fr.t) };
+  const F = { t: frames.map(fr => fr.t), prof: prof || null };
   for (const k of keys) F[k] = smooth(frames.map(fr => (ok(fr) ? fr.f[k] : NaN)), 5);
   F.frontalShare = valid.filter(fr => fr.f.frontal).length / valid.length;
   result.frontal = F.frontalShare > 0.5;
@@ -560,7 +594,7 @@ function analyze(exKey, frames) {
   const byCode = {};
   for (const rep of result.reps) for (const x of rep.issues) {
     const b = byCode[x.code] ||= { ...x, count: 0, reps: [] };
-    b.count++; b.reps.push(result.reps.indexOf(rep) + 1); if (x.sev > b.sev) Object.assign(b, { sev: x.sev, title: x.title, tip: x.tip });
+    b.count++; b.reps.push(result.reps.indexOf(rep) + 1); if (x.sev > b.sev) Object.assign(b, { sev: x.sev, title: x.title, tip: x.tip, meas: x.meas });
   }
   result.issues = Object.values(byCode).sort((a, b) => b.sev - a.sev || b.count - a.count);
   result.score = Math.round(result.reps.reduce((s, r) => s + r.score, 0) / result.reps.length);
@@ -583,18 +617,128 @@ const video = $('video'), canvas = $('overlay'), ctx = canvas.getContext('2d');
 const ACTIVE = ['squat', 'deadlift', 'bench'];
 try { const s = localStorage.getItem('tecnica-ex'); if (ACTIVE.includes(s)) ex = s; } catch {}
 
+// ---------- Tus medidas ----------
+// Proporciones medias del cuerpo respecto a la altura (Drillis y Contini)
+const RATIO = { torso: .288, thigh: .245, shin: .246, upper: .186, fore: .146, shoulders: .259 };
+const PROF_FIELDS = [['torso', 'Tronco', 'de la cadera (hueso de la cadera) al hombro'], ['thigh', 'Muslo', 'de la cadera a la rodilla (centro)'], ['shin', 'Pierna', 'de la rodilla al tobillo'], ['upper', 'Brazo', 'del hombro al codo'], ['fore', 'Antebrazo', 'del codo a la muñeca']];
+let PROF_RAW = {};
+try { PROF_RAW = JSON.parse(localStorage.getItem('tecnica-perfil') || '{}') || {}; } catch {}
+function profile() {
+  const H = +PROF_RAW.height;
+  if (!(H >= 120 && H <= 230)) return null;
+  const p = { H, shoulders: RATIO.shoulders * H, custom: false };
+  for (const [k] of PROF_FIELDS) { const v = +PROF_RAW[k]; if (v > 5 && v < 120) { p[k] = v; p.custom = true; } else p[k] = RATIO[k] * H; }
+  return p;
+}
+function renderProfile() {
+  const H = +PROF_RAW.height, ok = H >= 120 && H <= 230;
+  $('pHeight').value = PROF_RAW.height || '';
+  for (const [k] of PROF_FIELDS) { const el = $('p_' + k); el.value = PROF_RAW[k] || ''; el.placeholder = ok ? '≈ ' + Math.round(RATIO[k] * H) : 'cm'; }
+  const p = profile();
+  $('profSum').textContent = !p ? 'Opcional: con tu altura te doy las correcciones en centímetros' : `${p.H} cm${p.custom ? ' · con tus proporciones' : ''} · correcciones en centímetros`;
+  $('profMeasure').disabled = !ok || !frames.some(fr => fr.lm);
+}
+function readProfileForm() {
+  PROF_RAW = { height: $('pHeight').value.trim() };
+  for (const [k] of PROF_FIELDS) { const v = $('p_' + k).value.trim(); if (v) PROF_RAW[k] = v; }
+  try { localStorage.setItem('tecnica-perfil', JSON.stringify(PROF_RAW)); } catch {}
+}
+// Mide las proporciones en el último vídeo: longitudes de cada tramo respecto a la altura de pie
+function measureFromVideo() {
+  const H = +PROF_RAW.height; if (!(H >= 120)) return 'Escribe primero tu altura.';
+  const W = canvas.width || 1, Hh = canvas.height || 1, segs = { torso: ['sh', 'hip'], thigh: ['hip', 'kn'], shin: ['kn', 'an'], upper: ['sh', 'el'], fore: ['el', 'wr'] };
+  const L = {}, tall = [];
+  for (const fr of frames) {
+    if (!fr.lm || !fr.f || fr.f.frontal || fr.f.visLeg < .6) continue;
+    const S = SIDES[fr.f.side], P = j => ({ x: fr.lm[S[j]].x * W, y: fr.lm[S[j]].y * Hh });
+    for (const k in segs) { const a = P(segs[k][0]), b = P(segs[k][1]); (L[k] ||= []).push(Math.hypot(a.x - b.x, a.y - b.y)); }
+    if (fr.f.knee > 165 && fr.f.hip > 160) tall.push((fr.lm[S.heel].y - fr.lm[0].y) * Hh);
+  }
+  if (tall.length < 3) return 'No encuentro en el vídeo un momento en que estés de pie y de perfil. Prueba con otro vídeo.';
+  const px = pct(tall, .5) / .915;   // de la nariz al talón ≈ 91,5 % de la altura
+  for (const k in segs) if (L[k] && L[k].length > 5) { const v = Math.round(pct(L[k], .9) / px * H); if (v > 5) PROF_RAW[k] = String(v); }
+  try { localStorage.setItem('tecnica-perfil', JSON.stringify(PROF_RAW)); } catch {}
+  return 'Medidas sacadas de tu vídeo. Son aproximadas: si te mides con una cinta, cámbialas.';
+}
+function setupProfile() {
+  $('profFields').innerHTML = PROF_FIELDS.map(([k, n, how]) => `<label><span>${n} <small>${how}</small></span><input type="number" inputmode="numeric" min="5" max="120" id="p_${k}"></label>`).join('');
+  const save = () => { readProfileForm(); renderProfile(); if (frames.length && !live && !busy) runAnalysis(); };
+  $('profForm').addEventListener('change', save);
+  $('profForm').addEventListener('submit', e => { e.preventDefault(); save(); $('profMsg').textContent = 'Guardado en este dispositivo.'; });
+  $('profMeasure').addEventListener('click', () => { readProfileForm(); $('profMsg').textContent = measureFromVideo(); renderProfile(); if (frames.length && !live && !busy) runAnalysis(); });
+  $('profClear').addEventListener('click', () => { PROF_RAW = {}; try { localStorage.removeItem('tecnica-perfil'); } catch {} renderProfile(); $('profMsg').textContent = 'Medidas borradas.'; if (frames.length && !live && !busy) runAnalysis(); });
+  renderProfile();
+}
+
+// ---------- Guía para grabar ----------
+const GUIDE = {
+  squat: ['De perfil: el móvil mirando a tu costado, no en diagonal.', 'A 2 o 3 metros y a la altura de la cadera.', 'Que se te vea entero, de la cabeza a los pies, también en el fondo.', 'Móvil apoyado y quieto (trípode, banco o una botella).', 'Buena luz y nadie cruzando por delante.', 'Para revisar las rodillas, graba otra serie de frente.'],
+  deadlift: ['De perfil: el móvil mirando a tu costado, no en diagonal.', 'A 2 o 3 metros y a la altura de la cadera.', 'Que se vean la cabeza, los pies y la barra con los discos.', 'Mejor con el móvil en horizontal.', 'Móvil apoyado y quieto, con buena luz.'],
+  bench: ['Desde detrás de tu cabeza: el móvil en el suelo, a 1 o 2 metros, mirando hacia tus pies.', 'O de perfil, a la altura del banco, si el soporte no tapa la barra.', 'Que se vean los dos brazos y la barra entera.', 'Móvil apoyado y quieto, con buena luz.'],
+};
+function guideSVG(k) {
+  const fig = '#e8f0f8', acc = '#ff7a1a', sky = '#4fb3e8', dim = '#5d7894';
+  const phone = (x, y, rot = 0) => `<g transform="translate(${x} ${y}) rotate(${rot})"><rect x="-6" y="-11" width="12" height="22" rx="3" fill="#0b1726" stroke="${sky}" stroke-width="2"/><circle cx="0" cy="-6" r="1.8" fill="${sky}"/></g>`;
+  if (k === 'bench') return `<svg viewBox="0 0 320 150" role="img" aria-label="Móvil en el suelo detrás de la cabeza, mirando hacia los pies">
+<line x1="10" y1="130" x2="310" y2="130" stroke="#2c5a82" stroke-width="2"/>
+<rect x="120" y="92" width="150" height="10" rx="4" fill="#24364b"/><rect x="140" y="102" width="6" height="28" fill="${dim}"/><rect x="245" y="102" width="6" height="28" fill="${dim}"/>
+<g stroke="${fig}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M142 84 L236 84 L258 106 L264 128"/><path d="M156 84 L152 52"/></g>
+<circle cx="128" cy="82" r="11" fill="${fig}"/><circle cx="152" cy="46" r="16" fill="#18212c" fill-opacity=".85" stroke="${acc}" stroke-width="2"/>
+${phone(40, 118, 60)}<path d="M48 112 L300 40 M48 118 L300 128" stroke="${sky}" stroke-width="1.5" stroke-dasharray="5 4" fill="none" opacity=".8"/>
+<path d="M40 140 L120 140" stroke="${acc}" stroke-width="1.5"/><text x="80" y="149" text-anchor="middle" font-size="10" fill="${acc}" font-family="Inter,sans-serif">1–2 m</text></svg>`;
+  const pose = k === 'deadlift'
+    ? `<g stroke="${fig}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M232 128 L236 98 L226 70"/><path d="M226 70 L230 32"/><path d="M230 38 L234 70"/></g><circle cx="231" cy="20" r="10" fill="${fig}"/><circle cx="236" cy="78" r="22" fill="#18212c" fill-opacity=".85" stroke="${acc}" stroke-width="2"/>`
+    : `<g stroke="${fig}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M232 128 L236 98 L226 70"/><path d="M226 70 L230 32"/><path d="M232 36 L246 48 L240 30"/></g><circle cx="231" cy="20" r="10" fill="${fig}"/><circle cx="226" cy="32" r="18" fill="#18212c" fill-opacity=".85" stroke="${acc}" stroke-width="2"/>`;
+  return `<svg viewBox="0 0 320 150" role="img" aria-label="Móvil de perfil, a 2 o 3 metros, a la altura de la cadera">
+<line x1="10" y1="130" x2="310" y2="130" stroke="#2c5a82" stroke-width="2"/>
+<g stroke="${dim}" stroke-width="2"><line x1="50" y1="84" x2="40" y2="130"/><line x1="50" y1="84" x2="60" y2="130"/><line x1="50" y1="84" x2="50" y2="130"/></g>
+${phone(50, 76)}<path d="M56 70 L290 4 M56 82 L290 140" stroke="${sky}" stroke-width="1.5" stroke-dasharray="5 4" fill="none" opacity=".8"/>
+${pose}
+<path d="M60 76 L215 76" stroke="${sky}" stroke-width="1" stroke-dasharray="2 3"/><text x="140" y="71" text-anchor="middle" font-size="10" fill="${sky}" font-family="Inter,sans-serif">a la altura de la cadera</text>
+<path d="M50 142 L232 142" stroke="${acc}" stroke-width="1.5"/><path d="M50 138 v8 M232 138 v8" stroke="${acc}" stroke-width="1.5"/><text x="141" y="139" text-anchor="middle" font-size="10" fill="${acc}" font-family="Inter,sans-serif">2–3 m</text></svg>`;
+}
+function renderGuide() {
+  $('guideBody').innerHTML = guideSVG(ex) + `<ul>${GUIDE[ex].map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
+}
+
+// Comprueba la colocación en un fotograma: cuerpo entero, distancia y de perfil
+function setupCheck(lm, f) {
+  if (!lm || !f) return [{ k: 'body', ok: false, msg: 'No te veo: ponte delante de la cámara' }];
+  const S = SIDES[f.side], upper = ex === 'bench';
+  const need = upper ? [11, 12, 13, 14, 15, 16] : [0, S.sh, S.hip, S.kn, S.an, S.heel, S.toe];
+  const inside = i => lm[i].x > .01 && lm[i].x < .99 && lm[i].y > .01 && lm[i].y < .99 && (lm[i].visibility ?? 1) > .5;
+  const out = need.filter(i => !inside(i));
+  const feetOut = out.some(i => i === S.heel || i === S.toe || i === S.an), headOut = out.includes(0);
+  const ys = need.map(i => lm[i].y), ext = Math.max(...ys) - Math.min(...ys);
+  const res = [{ k: 'body', ok: !out.length, msg: feetOut ? 'Se te cortan los pies: aléjate o baja el móvil' : headOut ? 'Se te corta la cabeza: aléjate o sube el móvil' : 'No se te ve entero' }];
+  if (!upper) res.push({ k: 'dist', ok: ext > .33 && ext < .93, msg: ext <= .33 ? 'Estás muy lejos: acércate un poco' : 'Estás muy cerca: aléjate un poco' });
+  if (!upper) res.push({ k: 'side', ok: !f.frontal, msg: 'Gírate: ponte de perfil a la cámara' });
+  return res;
+}
+const CHECK_NAMES = { body: 'Cuerpo entero', dist: 'Distancia', side: 'De perfil', still: 'Quieto un momento' };
+// Calidad de un vídeo ya grabado: avisos para la próxima vez
+function recordingWarnings() {
+  const fr = frames.filter(x => x.lm && x.f); if (fr.length < 8) return [];
+  const checks = fr.map(x => setupCheck(x.lm, x.f)), share = k => checks.filter(c => c.find(z => z.k === k && !z.ok)).length / checks.length;
+  const w = [];
+  if (share('body') > .3) { const c = checks.map(c => c.find(z => z.k === 'body' && !z.ok)).filter(Boolean); const m = c.filter(z => /pies/.test(z.msg)).length >= c.length / 2 ? 'los pies' : c.filter(z => /cabeza/.test(z.msg)).length >= c.length / 2 ? 'la cabeza' : 'parte del cuerpo'; w.push(`Para la próxima: en buena parte del vídeo se sale ${m} del encuadre. Aleja un poco el móvil.`); }
+  if (ex !== 'bench' && share('dist') > .5) w.push('Para la próxima: sales pequeño en el vídeo. Acerca el móvil para que ocupes al menos media pantalla de alto.');
+  return w;
+}
+
 function renderChips() {
   $('chips').innerHTML = Object.entries(EXERCISES).filter(([k]) => ACTIVE.includes(k)).map(([k, e]) => `<button class="chip" data-k="${k}" aria-pressed="${k === ex}">${esc(e.name)}</button>`).join('');
-  $('camTip').textContent = 'Cámara: ' + EXERCISES[ex].camera;
+  renderGuide();
 }
 $('chips').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b || busy) return;
   ex = b.dataset.k; try { localStorage.setItem('tecnica-ex', ex); } catch {}
   renderChips();
-  if (live) { frames = []; live.reps = 0; $('hudReps').textContent = '0'; hudMsg('Ejercicio cambiado: empieza la serie', null); }
+  if (live) { frames = []; live.reps = 0; live.ready = false; live.okSince = 0; $('hudReps').textContent = '0'; hudMsg('Ejercicio cambiado', null); }
   else if (frames.length) runAnalysis();
 });
 renderChips();
+setupProfile();
 
 function setStatus(t) { $('status').textContent = t; }
 function setProg(p) { $('prog').style.width = Math.round(p * 100) + '%'; }
@@ -781,7 +925,9 @@ $('go').addEventListener('click', async () => {
 });
 
 function runAnalysis() {
-  result = analyze(ex, frames);
+  result = analyze(ex, frames, profile());
+  if (result.reps.length) result.warnings.push(...recordingWarnings());
+  renderProfile();
   setStatus(result.reps.length ? `Hecho: ${result.reps.length} ${result.reps.length === 1 ? 'repetición analizada' : 'repeticiones analizadas'}.` : 'Análisis terminado.');
   renderResults();
   draw();
@@ -900,13 +1046,13 @@ async function startCam() {
     return;
   }
   frames = []; result = null; $('results').hidden = true; figMirror = false; $('end').hidden = true;
-  live = { t0: performance.now(), lastAn: 0, reps: 0, lm: null, f: null, msgUntil: 0, seen: false, lostSince: 0 };
-  video.srcObject = stream; $('hud').hidden = false; $('hudReps').textContent = '0';
-  hudMsg('Colócate de perfil, que se te vea entero', null);
+  live = { t0: performance.now(), lastAn: 0, reps: 0, lm: null, f: null, msgUntil: 0, ready: false, lostSince: 0 };
+  video.srcObject = stream; $('live').textContent = ''; $('hud').hidden = false; $('hudReps').textContent = '0';
+  hudMsg(ex === 'bench' ? 'Colócate en el banco, que se vean los dos brazos' : 'Colócate de perfil, que se te vea entero', null);
   try { await video.play(); } catch {}
   $('camBtn').disabled = false; $('camBtn').textContent = 'Terminar y ver resultados';
   setStatus('En directo. Haz tu serie; al acabar pulsa «Terminar».');
-  speak('Empezamos. Colócate de perfil.');
+  speak(ex === 'bench' ? 'Empezamos. Colócate en el banco.' : 'Empezamos. Colócate de perfil, que se te vea entero.');
   requestAnimationFrame(liveLoop);
 }
 
@@ -916,7 +1062,7 @@ function stopCam(show) {
   live = null;
   if (stream) for (const tr of stream.getTracks()) tr.stop();
   stream = null; video.srcObject = null;
-  $('box').classList.remove('mirror'); $('hud').hidden = true; $('live').textContent = '';
+  $('box').classList.remove('mirror'); $('hud').hidden = true; $('hudCheck').hidden = true; $('live').textContent = '';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   $('camBtn').textContent = 'Empezar';
   try { speechSynthesis.cancel(); } catch {}
@@ -936,10 +1082,11 @@ function liveLoop() {
     frames.push({ t, lm, wl, f });
     live.lm = lm; live.f = f;
     const ok = f && f[EXERCISES[ex].vis || 'vis'] > 0.4;
-    if (ok) { live.lostSince = 0; if (!live.seen) { live.seen = true; hudMsg('Te veo. ¡Empieza cuando quieras!', null); } }
+    if (!live.ready) setupStep(lm, f, now);
+    else if (ok) live.lostSince = 0;
     else if (!live.lostSince) live.lostSince = now;
     else if (now - live.lostSince > 1500 && now > live.msgUntil) hudMsg('No te veo entero: aléjate un poco de la cámara', '#b5541a');
-    if (now - live.lastAn > 300) { live.lastAn = now; liveAnalyze(now); }
+    if (live.ready && now - live.lastAn > 300) { live.lastAn = now; liveAnalyze(now); }
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (lm) skeleton(lm, f, live.col || '#4fb3e8', false);
     if (t > 600) { stopCam(true); return; }
@@ -947,8 +1094,31 @@ function liveLoop() {
   requestAnimationFrame(liveLoop);
 }
 
+// Antes de contar: comprueba que la persona está bien colocada y lo dice en voz alta
+function setupStep(lm, f, now) {
+  const ch = setupCheck(lm, f);
+  const hp = lm && f ? lm[SIDES[f.side].hip] : null;
+  live.hist = (live.hist || []).filter(h => now - h.now < 1000); if (hp) live.hist.push({ now, x: hp.x, y: hp.y });
+  const H = live.hist, still = H.length > 5 && now - H[0].now > 700 && Math.max(...H.map(h => Math.hypot(h.x - H[0].x, h.y - H[0].y))) < .03;
+  ch.push({ k: 'still', ok: still, msg: 'Quédate quieto un momento en la posición de salida' });
+  $('hudCheck').hidden = false;
+  $('hudCheck').innerHTML = ch.map(c => `<li class="${c.ok ? 'ok' : 'no'}">${CHECK_NAMES[c.k]}</li>`).join('');
+  const bad = ch.find(c => !c.ok);
+  if (!bad) {
+    live.okSince ||= now;
+    if (now - live.okSince > 800) {
+      live.ready = true; $('hudCheck').hidden = true; frames = []; live.reps = 0; $('hudReps').textContent = '0';
+      hudMsg('¡Listo! Empieza la serie cuando quieras', '#1f7fb5'); live.msgUntil = now + 3000; speak('Perfecto. Empieza cuando quieras.');
+    }
+    return;
+  }
+  live.okSince = 0;
+  hudMsg(bad.msg, bad.k === 'still' ? null : '#b5541a');
+  if (bad.msg !== live.lastTip && now - (live.lastSpoke || 0) > 4000) { live.lastTip = bad.msg; live.lastSpoke = now; speak(bad.msg.split(':').pop().trim()); }
+}
+
 function liveAnalyze(now) {
-  const r = analyze(ex, frames);
+  const r = analyze(ex, frames, profile());
   const n = r.reps.length;
   if (n > live.reps) {
     live.reps = n;
@@ -977,7 +1147,7 @@ function renderResults() {
   $('vSub').textContent = s == null ? 'Revisa los avisos de arriba y prueba con otro vídeo.' :
     `${r.reps.length} ${r.reps.length === 1 ? 'repetición' : 'repeticiones'} · ${r.reps.filter(x => x.score >= 85).length} ${r.reps.filter(x => x.score >= 85).length === 1 ? 'correcta' : 'correctas'} · ` + (ex === 'bench' && r.frontal ? 'vista desde detrás' : `vista ${r.frontal ? 'frontal' : 'de perfil'}, lado ${frames.find(x => x.f)?.f.side ?? ''}`);
   $('fixes').innerHTML = !r.reps.length ? '<p class="good">Sin repeticiones que evaluar.</p>' : r.issues.length ?
-    r.issues.map(x => { const fig = stickFor(x); return `<div class="fix${fig ? ' has-fig' : ''}"><div class="dot s${x.sev}"></div><div><b>${esc(x.title)}</b><span>${esc(x.tip)}</span><small>${x.sev === 2 ? 'Importante' : 'Leve'} · en ${x.count === r.reps.length ? 'todas las repeticiones' : 'la repetición ' + x.reps.join(', ')}</small></div>${fig}</div>`; }).join('') :
+    r.issues.map(x => { const fig = stickFor(x); return `<div class="fix${fig ? ' has-fig' : ''}"><div class="dot s${x.sev}"></div><div><b>${esc(x.title)}</b><span>${esc(x.tip)}</span>${x.meas ? `<span class="meas">${esc(x.meas)}</span>` : ''}<small>${x.sev === 2 ? 'Importante' : 'Leve'} · en ${x.count === r.reps.length ? 'todas las repeticiones' : 'la repetición ' + x.reps.join(', ')}</small></div>${fig}</div>`; }).join('') :
     '<p class="good">No he visto errores en lo que puedo medir: profundidad, ángulos, trayectoria y ritmo. ¡Buen trabajo!</p>';
   $('chartTitle').textContent = e.signalName;
   $('chartCol').hidden = !r.reps.length; $('repsBlock').hidden = !r.reps.length;
