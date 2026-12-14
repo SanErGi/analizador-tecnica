@@ -353,7 +353,7 @@ body{padding-bottom:84px}
   <button data-v="historial"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Historial</button>
   <button data-v="cuerpo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 9h14M12 9v6m0 0-4 7m4-7 4 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Mi cuerpo</button>
 </nav>
-<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 21:00</div></footer>
+<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 21:45</div></footer>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
@@ -467,6 +467,64 @@ function relArm(P, facing) {
   const arm = Math.atan2((P.el.x - P.sh.x) * facing, P.el.y - P.sh.y);          // 0 = brazo colgando vertical
   const body = Math.atan2((P.hip.x - P.sh.x) * facing, P.hip.y - P.sh.y);       // dirección hombro→cadera
   return deg(arm - body);
+}
+
+// ---------- Medidas en 3D (vídeos que no son de perfil) ----------
+// MediaPipe da también una estimación 3D en metros (worldLandmarks, ejes de la cámara: x derecha, y abajo, z hacia el fondo).
+// Los ángulos en 3D no dependen del punto de vista; las inclinaciones se miden respecto a la vertical real,
+// que se calcula con los momentos en que la persona está de pie.
+const v3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const len3 = a => Math.hypot(a[0], a[1], a[2]) || 1e-9, mid3 = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+const unit3 = a => { const l = len3(a); return [a[0] / l, a[1] / l, a[2] / l]; };
+const ang3 = (a, b, c) => { const u = v3(a, b), w = v3(c, b); return deg(Math.acos(Math.max(-1, Math.min(1, dot3(u, w) / len3(u) / len3(w))))); };
+// Ángulo de la cámara respecto al cuerpo: 90 = de perfil, 0 = de frente o de espaldas
+// Se calcula con la anchura de hombros en la imagen respecto al largo del tronco (de perfil ≈ 0,1; de frente ≈ 0,85).
+// La estimación 3D de MediaPipe aplasta la profundidad y daba «de perfil» en vídeos en diagonal.
+function viewYaw(frames) {
+  const s = frames.filter(fr => fr.f).map(fr => fr.f.shSpan).filter(Number.isFinite);
+  if (s.length >= 5) return deg(Math.acos(Math.min(1, pct(s, 0.3) / 0.85)));
+  return viewYaw3(frames);
+}
+function viewYaw3(frames) {
+  const ys = [];
+  for (const fr of frames) { const w = fr.wl; if (!w) continue; const sh = v3(w[11], w[12]), hp = v3(w[23], w[24]); const x = Math.abs(sh[0]) + Math.abs(hp[0]), z = Math.abs(sh[2]) + Math.abs(hp[2]); ys.push(deg(Math.atan2(z, x))); }
+  return ys.length >= 5 ? pct(ys, 0.5) : null;
+}
+// Vertical (hacia arriba) y dirección hacia delante, a partir de los fotogramas de pie
+function bodyAxes(frames) {
+  let up = [0, 0, 0], n = 0;
+  for (const fr of frames) { const w = fr.wl; if (!w) continue;
+    const kn = (ang3(w[23], w[25], w[27]) + ang3(w[24], w[26], w[28])) / 2, hp = (ang3(w[11], w[23], w[25]) + ang3(w[12], w[24], w[26])) / 2;
+    if (kn > 160 && hp > 155) { const a = unit3(v3(mid3(w[11], w[12]), mid3(w[27], w[28]))); up = [up[0] + a[0], up[1] + a[1], up[2] + a[2]]; n++; } }
+  up = n >= 3 ? unit3(up) : [0, -1, 0];
+  if (n >= 3 && dot3(up, [0, -1, 0]) < 0.75) up = [0, -1, 0];   // inclinación imposible para un móvil: no me fío
+  let fw = [0, 0, 0];
+  for (const fr of frames) { const w = fr.wl; if (!w) continue; for (const [he, to] of [[29, 31], [30, 32]]) { const d = v3(w[to], w[he]); fw = [fw[0] + d[0], fw[1] + d[1], fw[2] + d[2]]; } const nz = v3(w[0], mid3(w[7], w[8])); fw = [fw[0] + nz[0] * .5, fw[1] + nz[1] * .5, fw[2] + nz[2] * .5]; }
+  const k = dot3(fw, up); fw = unit3([fw[0] - k * up[0], fw[1] - k * up[1], fw[2] - k * up[2]]);
+  return { up, fw, measured: n >= 3 };
+}
+function features3(w, side, A) {
+  const S = side === 'izquierdo' ? L : R, { up, fw } = A;
+  const sh = w[S.sh], el = w[S.el], wr = w[S.wr], hip = w[S.hip], kn = w[S.kn], an = w[S.an], toe = w[S.toe], heel = w[S.heel];
+  const mS = mid3(w[11], w[12]), mH = mid3(w[23], w[24]), tv = v3(mS, mH), torso = len3(tv), thigh = len3(v3(hip, kn)), shin = len3(v3(kn, an));
+  const sag = v => [dot3(v, fw), dot3(v, up)];
+  const e = sag(v3(el, sh)), hv = sag(v3(hip, sh));
+  let ua = deg(Math.atan2(e[0], -e[1]) - Math.atan2(hv[0], -hv[1])); while (ua > 180) ua -= 360; while (ua < -180) ua += 360;
+  const midFoot = mid3(an, toe), hz = v => { const k = dot3(v, up); return Math.hypot(v[0] - k * up[0], v[1] - k * up[1], v[2] - k * up[2]); };
+  return {
+    knee: ang3(hip, kn, an), hip: ang3(sh, hip, kn), elbow: ang3(sh, el, wr),
+    trunk: deg(Math.atan2(dot3(tv, fw), dot3(tv, up))),
+    upperArm: ua,
+    hipBelowKnee: dot3(v3(kn, hip), up) / thigh,
+    heelUp: dot3(v3(heel, toe), up) / shin,
+    kneeOverToe: dot3(v3(kn, toe), fw) / shin,
+    barFromFoot: Math.abs(dot3(v3(wr, midFoot), fw)) / torso,
+    wristOverShoulder: dot3(v3(wr, sh), up) / torso,
+    wristOverHead: dot3(v3(wr, w[0]), up) / torso,
+    wristToShoulder: len3(v3(wr, sh)) / torso,
+    hipY: -dot3(v3(mH, mid3(w[27], w[28])), up) / torso,
+    kneeRatio: hz(v3(w[25], w[26])) / (hz(v3(w[27], w[28])) || 1e-9),
+  };
 }
 
 // Rellena huecos e iguala la señal con una media móvil
@@ -589,7 +647,7 @@ const RULES = {
     const [c0, c1] = fromFloor ? [start, turn] : [turn, end];      // subida
     const [d0, d1] = fromFloor ? [turn, end] : [start, turn];      // bajada
     const top = argBy(F.hip, start, end, (a, b) => a > b);
-    if (F.hip[top] < 160) out.push(issue('lockout', 1, 'No terminas de extender la cadera', 'Arriba, aprieta los glúteos y acaba de pie del todo, con la cadera debajo de los hombros.', top));
+    if (F.hip[top] < (F.use3d ? 153 : 160)) out.push(issue('lockout', 1, 'No terminas de extender la cadera', 'Arriba, aprieta los glúteos y acaba de pie del todo, con la cadera debajo de los hombros.', top));
     const back = argBy(F.trunk, Math.max(start, top - 4), Math.min(end, top + 4), (a, b) => a < b);
     if (F.trunk[back] < -15) out.push(issue('hyper', 1, 'Te echas hacia atrás al bloquear', 'No hace falta inclinarse hacia atrás arriba: termina vertical, con las costillas abajo.', back));
     // Barra lejos de las piernas durante buena parte de la subida (la muñeca se pierde a veces tras los discos: se exige que dure)
@@ -681,7 +739,7 @@ const RULES = {
 };
 
 // frames: [{t, f}] con f = features() o null
-function analyze(exKey, frames, prof) {
+function analyze(exKey, frames, prof, opts = {}) {
   const ex = EXERCISES[exKey];
   const vk = ex.vis || 'vis', VIS = 0.4;
   const ok = fr => fr.f && fr.f[vk] > VIS;
@@ -696,6 +754,21 @@ function analyze(exKey, frames, prof) {
   for (const k of keys) F[k] = smooth(frames.map(fr => (ok(fr) ? fr.f[k] : NaN)), 5);
   F.frontalShare = valid.filter(fr => fr.f.frontal).length / valid.length;
   result.frontal = F.frontalShare > 0.5;
+  // Ángulo de grabación. En sentadilla y peso muerto, si no es de perfil, los ángulos salen de la estimación 3D
+  const yaw = viewYaw(frames);
+  result.yaw = yaw;
+  result.view = opts.view ? opts.view : yaw == null ? (result.frontal ? 'front' : 'side') : yaw >= 72 ? 'side' : yaw >= 40 ? 'diag' : 'front';
+  if ((exKey === 'squat' || exKey === 'deadlift') && result.view !== 'side') {
+    const A = bodyAxes(frames), side = valid[0].f.side;
+    const f3 = frames.map(fr => (ok(fr) && fr.wl ? features3(fr.wl, fr.f.side || side, A) : null));
+    for (const k of Object.keys(f3.find(Boolean) || {})) if (!(k === 'kneeRatio' && result.view === 'front')) F[k] = smooth(f3.map(x => (x ? x[k] : NaN)), 5);
+    F.frontalShare = result.view === 'front' ? 1 : 0;
+    F.use3d = true; result.use3d = true; result.axesMeasured = A.measured;
+    result.warnings.push(result.view === 'diag'
+      ? 'Grabado en diagonal: mido los ángulos con la estimación 3D. Es menos preciso que grabar de perfil: tómalo como orientativo.'
+      : 'Grabado de frente o de espaldas: mido los ángulos con la estimación 3D, que desde aquí falla más con la inclinación del tronco y la posición de la barra. Si puedes, graba de perfil o en diagonal.' + (exKey === 'squat' ? ' Las rodillas hacia dentro sí se ven bien desde aquí.' : ''));
+    if (!A.measured) result.warnings.push('No he visto ningún momento de pie del todo para saber dónde está la vertical; supongo que el móvil estaba recto.');
+  } else if (exKey === 'bench' && result.view === 'diag') result.warnings.push('En el press de banca el análisis está preparado para vídeos de perfil o desde detrás de la cabeza. En diagonal puede fallar más.');
   result.series = F[ex.signal];
   // La serie puede empezar arriba o abajo (p. ej. peso muerto desde el suelo o desde de pie):
   // el «reposo» es el extremo más cercano al principio del vídeo.
@@ -710,7 +783,7 @@ function analyze(exKey, frames, prof) {
     result.warnings.push(`No he encontrado repeticiones completas de ${ex.name.toLowerCase()}. Comprueba que has elegido el ejercicio correcto y que la cámara está de perfil.`);
     return result;
   }
-  if (result.frontal && exKey !== 'squat' && exKey !== 'bench') result.warnings.push('El vídeo parece grabado de frente. Para este ejercicio el análisis es más fiable de perfil.');
+  if (result.frontal && !result.use3d && exKey !== 'squat' && exKey !== 'bench') result.warnings.push('El vídeo parece grabado de frente. Para este ejercicio el análisis es más fiable de perfil.');
   for (const r of reps) {
     const iss = RULES[exKey](F, r);
     const score = Math.max(0, 100 - iss.reduce((s, x) => s + (x.sev === 2 ? 30 : 16), 0));
@@ -1036,7 +1109,7 @@ function setupCheck(lm, f) {
   const ys = need.map(i => lm[i].y), ext = Math.max(...ys) - Math.min(...ys);
   const res = [{ k: 'body', ok: !out.length, msg: feetOut ? 'Se te cortan los pies: aléjate o baja el móvil' : headOut ? 'Se te corta la cabeza: aléjate o sube el móvil' : 'No se te ve entero' }];
   if (!upper) res.push({ k: 'dist', ok: ext > .33 && ext < .93, msg: ext <= .33 ? 'Estás muy lejos: acércate un poco' : 'Estás muy cerca: aléjate un poco' });
-  if (!upper) res.push({ k: 'side', ok: !f.frontal, msg: 'Gírate: ponte de perfil a la cámara' });
+  if (!upper) res.push({ k: 'side', ok: !f.frontal, msg: 'Gírate: ponte de perfil o en diagonal a la cámara' });
   return res;
 }
 const CHECK_NAMES = { body: 'Cuerpo entero', dist: 'Distancia', side: 'De perfil', still: 'Quieto un momento' };
@@ -1539,7 +1612,7 @@ $('hBody').addEventListener('click', e => {
   if (c) { if (c.dataset.sure) { storeHist(loadHist().filter(x => x.ex !== hEx)); renderHistory(); } else { c.dataset.sure = 1; c.textContent = 'Pulsa otra vez para confirmar'; } }
 });
 
-window.__tec = { get result() { return result; }, loadHist, storeHist };  // para pruebas
+window.__tec = { get result() { return result; }, frames: () => frames, loadHist, storeHist };  // para pruebas
 
 // ---------- Pestañas ----------
 let view = 'analizar';
@@ -1567,9 +1640,9 @@ function renderResults() {
   const s = r.score, okShare = r.reps.length ? r.reps.filter(x => x.score >= 85).length / r.reps.length : 0;
   $('score').textContent = s == null ? '–' : s;
   $('score').style.setProperty('--c', s == null ? '#5a6b80' : hexFor(okShare < 0.75 ? Math.min(s, 84) : s));
-  $('vTitle').textContent = s == null ? 'No he podido evaluar la serie' : s >= 85 && okShare >= 0.75 ? `Buena técnica en la ${e.name.toLowerCase()}` : s >= 65 ? `${e.name}: bien, con cosas que mejorar` : `${e.name}: conviene revisar la técnica`;
+  $('vTitle').textContent = s == null ? 'No he podido evaluar la serie' : s >= 85 && okShare >= 0.75 ? `Buena técnica en ${ex === 'squat' ? 'la' : 'el'} ${e.name.toLowerCase()}` : s >= 65 ? `${e.name}: bien, con cosas que mejorar` : `${e.name}: conviene revisar la técnica`;
   $('vSub').textContent = s == null ? 'Revisa los avisos de arriba y prueba con otro vídeo.' :
-    `${r.reps.length} ${r.reps.length === 1 ? 'repetición' : 'repeticiones'} · ${r.reps.filter(x => x.score >= 85).length} ${r.reps.filter(x => x.score >= 85).length === 1 ? 'correcta' : 'correctas'} · ` + (ex === 'bench' && r.frontal ? 'vista desde detrás' : `vista ${r.frontal ? 'frontal' : 'de perfil'}, lado ${frames.find(x => x.f)?.f.side ?? ''}`);
+    `${r.reps.length} ${r.reps.length === 1 ? 'repetición' : 'repeticiones'} · ${r.reps.filter(x => x.score >= 85).length} ${r.reps.filter(x => x.score >= 85).length === 1 ? 'correcta' : 'correctas'} · ` + (ex === 'bench' && r.frontal ? 'vista desde detrás' : r.use3d ? `grabado ${r.view === 'diag' ? 'en diagonal' : 'de frente o de espaldas'}, medido en 3D` : `vista ${r.frontal ? 'frontal' : 'de perfil'}, lado ${frames.find(x => x.f)?.f.side ?? ''}`);
   $('fixes').innerHTML = !r.reps.length ? '<p class="good">Sin repeticiones que evaluar.</p>' : r.issues.length ?
     r.issues.map(x => { const fig = stickFor(x); return `<div class="fix${fig ? ' has-fig' : ''}"><div class="dot s${x.sev}"></div><div><b>${esc(x.title)}</b><span>${esc(x.tip)}</span>${x.meas ? `<span class="meas">${esc(x.meas)}</span>` : ''}<small>${x.sev === 2 ? 'Importante' : 'Leve'} · en ${x.count === r.reps.length ? 'todas las repeticiones' : 'la repetición ' + x.reps.join(', ')}</small></div>${fig}</div>`; }).join('') :
     '<p class="good">No he visto errores en lo que puedo medir: profundidad, ángulos, trayectoria y ritmo. ¡Buen trabajo!</p>';
@@ -1744,6 +1817,13 @@ function build3() {
   const idx = frames.map((f, i) => f.wl ? i : -1).filter(i => i >= 0);
   const raw = idx.map(i => frames[i].wl);
   const sm = raw.map((_, k) => { const out = []; for (let j = 0; j < 33; j++) { let x = 0, y = 0, z = 0, c = 0; for (let d = -2; d <= 2; d++) { const q = raw[k + d]; if (!q) continue; x += q[j][0]; y += q[j][1]; z += q[j][2]; c++; } out.push(new THREE.Vector3(x / c, -y / c, -z / c)); } return out; });
+  // Girar la escena para que la vertical real sea vertical (el móvil suele grabar inclinado hacia abajo)
+  if (ex !== 'bench') {
+    const A = bodyAxes(frames), u = new THREE.Vector3(A.up[0], -A.up[1], -A.up[2]).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(u, new THREE.Vector3(0, 1, 0));
+    for (const p of sm) for (const v of p) v.applyQuaternion(q);
+    stabilizeLegs(THREE, sm);
+  }
   // Suelo: punto más bajo de los pies
   let floor = Infinity; for (const p of sm) for (const j of [27, 28, 29, 30, 31, 32]) floor = Math.min(floor, p[j].y);
   // En el press de banca los pies casi no se ven: se apoya el tronco sobre un banco de 45 cm
@@ -1774,6 +1854,30 @@ function build3() {
   }
   $('t3reps').innerHTML = result && result.reps.length ? result.reps.map((r, k) => `<button class="chip" data-k="${k}" title="${esc(r.issues.length ? r.issues[0].title : 'Correcta')}"><i class="rdot" style="background:${colorFor(r.score)}"></i>Rep ${k + 1}</button>`).join('') : '';
   view3('persp'); pose3(result && result.reps.length ? (result.reps[0].issues.length ? result.reps[0].issues[0].t : result.reps[0].tTurn) : 0);
+}
+// Los pies no se mueven en sentadilla ni en peso muerto, pero la estimación 3D los hace bailar (piernas en tijera).
+// Se fija su colocación (la mediana del vídeo, respecto al centro de los tobillos) y las rodillas se recolocan
+// con la longitud real de muslo y espinilla, manteniendo hacia dónde apuntan.
+function stabilizeLegs(THREE, sm) {
+  const med = a => { const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+  const FEET = [27, 29, 31, 28, 30, 32], off = {};
+  for (const j of FEET) off[j] = ['x', 'y', 'z'].map(c => med(sm.map(p => p[j][c] - (p[27][c] + p[28][c]) / 2)));
+  const lth = [0, 1].map(s => med(sm.map(p => p[23 + s].distanceTo(p[25 + s])))), lsh = [0, 1].map(s => med(sm.map(p => p[25 + s].distanceTo(p[27 + s]))));
+  // Las coordenadas 3D van centradas en la cadera: se pasan a un sistema con los pies fijos en el suelo,
+  // moviendo cada fotograma para que el centro de los tobillos quede siempre en el mismo sitio
+  for (const p of sm) {
+    const c = new THREE.Vector3().addVectors(p[27], p[28]).multiplyScalar(.5);
+    for (const v of p) v.sub(c);
+    for (const j of FEET) p[j].set(off[j][0], off[j][1], off[j][2]);
+    for (const s of [0, 1]) {
+      const H = p[23 + s], A = p[27 + s], K = p[25 + s], l1 = lth[s], l2 = lsh[s];
+      const d = Math.min(H.distanceTo(A), l1 + l2 - 1e-3), ax = new THREE.Vector3().subVectors(A, H).normalize();
+      const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+      const pole = new THREE.Vector3().subVectors(K, H); pole.sub(ax.clone().multiplyScalar(pole.dot(ax)));
+      if (pole.length() < 1e-4) pole.set(0, 0, 1); pole.normalize();
+      K.copy(H).addScaledVector(ax, a).addScaledVector(pole, h);
+    }
+  }
 }
 function view3(v) {
   const { camera, controls, THREE } = T3, c = T3.center;
