@@ -152,6 +152,9 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
 .pa-ex li.down::before{content:"−";position:absolute;left:4px;color:#ff7a1a;font-weight:700}
 .pa-good{color:#4fb3e8;font-size:14px}.pa-bad{color:#ff7a1a;font-size:14px}.pa-mid{color:#9fb6cc;font-size:14px}
 .pa-note{font-size:12px!important;color:#8fa6bd!important}
+.pa-src{margin-top:12px;background:#0b1726;border-radius:12px;padding:10px 12px}
+.pa-src summary{cursor:pointer;font:600 15px Outfit,sans-serif;color:#e8f0f8}
+.pa-src p{font-size:13px!important;color:#b9cde0!important}.pa-src a{color:#7cc7f0}
 #profForm .controls{margin-top:14px;flex-wrap:wrap}
 .hudcheck{position:absolute;top:12px;left:12px;margin:0;padding:10px 14px;list-style:none;background:rgba(8,19,32,.85);border-radius:14px;color:#fff;font:600 15px Outfit,sans-serif;pointer-events:none}
 .hudcheck li{margin:3px 0}.hudcheck li.ok::before{content:"✓ ";color:#4fb3e8}.hudcheck li.no::before{content:"✗ ";color:#ff7a1a}
@@ -291,7 +294,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 30px;color:var(--soft);fo
     <p class="tips">Si has subido un vídeo, toca una repetición o un punto del gráfico para ir a ese momento del vídeo. El análisis mide ángulos en 2D a partir de la imagen, así que funciona mejor con la cámara quieta, de perfil y a la altura de la cadera. Es una ayuda orientativa: no detecta la curvatura de la espalda ni sustituye a un entrenador.</p>
   </div>
 </section>
-<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 09:10</div></footer>
+<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 09:20</div></footer>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
@@ -777,9 +780,9 @@ function skeletonText(p, pose) {
   const ratio = (p.thigh / p.torso) / (RATIO.thigh / RATIO.torso);
   const prop = ratio > 1.06 ? 'muslo largo respecto al tronco' : ratio < .94 ? 'muslo corto respecto al tronco' : 'muslo y tronco en proporción media';
   if (pose === 'stand') return `Tus proporciones: ${prop}. La línea discontinua es una persona media de tu misma altura. Cambia las medidas y el esqueleto se ajusta.`;
-  if (pose === 'squat') { const d = me.lean - ref.lean; return `En una sentadilla al paralelo, con la barra sobre el medio del pie, tu tronco se inclina unos ${r(me.lean)}° respecto a la vertical (media: ${r(ref.lean)}°). ` + (d > 3 ? 'Es normal que vayas más inclinado: tus palancas lo piden. Una barra baja, zapatillas con tacón o una postura más abierta te ayudan a ir más vertical.' : d < -3 ? 'Tus proporciones te dejan ir más vertical que la media: aprovéchalo con el pecho alto.' : 'Estás en la media.'); }
+  if (pose === 'squat') { const d = me.lean - ref.lean; return `En una sentadilla al paralelo, con la barra sobre el medio del pie, tu tronco se inclina unos ${r(me.lean)}° respecto a la vertical (media: ${r(ref.lean)}°). ` + (d > 3 ? 'Según este modelo, es normal que vayas algo más inclinado. Mejorar la movilidad de tobillo, usar tacón o abrir algo la postura suelen ayudar a ir más vertical.' : d < -3 ? 'Según este modelo, tus proporciones te dejan ir más vertical que la media.' : 'Estás en la media.'); }
   const d = me.back - ref.back, dh = me.hipH - ref.hipH;
-  return `Al despegar en el peso muerto tu espalda queda a unos ${r(me.back)}° sobre la horizontal (media: ${r(ref.back)}°) y tu cadera a ${r(me.hipH)} cm del suelo (media: ${r(ref.hipH)} cm). ` + (d < -4 ? 'Saldrás con la espalda más tumbada: cuida mucho mantenerla recta. El peso muerto sumo o con barra hexagonal suele irte mejor.' : d > 4 ? 'Tus palancas te dejan salir con la espalda más vertical: buena estructura para el peso muerto.' : 'Estás en la media.');
+  return `Al despegar en el peso muerto tu espalda queda a unos ${r(me.back)}° sobre la horizontal (media: ${r(ref.back)}°) y tu cadera a ${r(me.hipH)} cm del suelo (media: ${r(ref.hipH)} cm). ` + (d < -4 ? 'Según este modelo, saldrás con la espalda más tumbada: cuida mantenerla recta. Probar el sumo o la barra hexagonal es una opción (heurística).' : d > 4 ? 'Según este modelo, sales con la espalda más vertical que la media.' : 'Estás en la media.');
 }
 function renderSkeleton() {
   const box = $('skel'); if (!box) return;
@@ -792,6 +795,13 @@ function renderSkeleton() {
 }
 
 // ---------- Análisis de tus medidas ----------
+const SOURCES_HTML = `<details class="pa-src"><summary>En qué se basa</summary>
+<p><b>Con fuente.</b> Proporciones medias de cada segmento respecto a la altura: tablas antropométricas de Drillis y Contini (1966), recogidas en D. A. Winter, <i>Biomechanics and Motor Control of Human Movement</i>. Son medias de población adulta y varían según el sexo y el origen.</p>
+<p>La movilidad de tobillo se relaciona con ir más vertical en la sentadilla: <a href="https://consensus.app/papers/details/w:fe0ec254-99ab-4987-a2c7-7ee5d296c6bd/" target="_blank" rel="noopener">Fuglsang et al., 2017</a> (J Strength Cond Res). Ese mismo estudio (11 personas) <b>no</b> encontró relación significativa entre las proporciones de los segmentos y la inclinación del tronco.</p>
+<p>Con el muslo relativamente largo, las rodillas y los tobillos se doblan más, y una postura más abierta puede ayudar: <a href="https://consensus.app/papers/details/w:98197a99-dfc8-40f7-976f-808c6b7da568/" target="_blank" rel="noopener">Demers et al., 2018</a> (Int J Exerc Sci). Un muslo más largo se asocia a más avance de la rodilla: <a href="https://consensus.app/papers/details/w:f66e3dff-e408-4936-b57a-b962da14a14c/" target="_blank" rel="noopener">Lee et al., 2025</a> (Applied Sciences).</p>
+<p><b>Modelo propio.</b> El esqueleto y sus ángulos salen de geometría simple (barra sobre el medio del pie, tobillo hasta 35°, muslo horizontal en el paralelo, brazos verticales en el peso muerto). Es una aproximación, no una medida.</p>
+<p><b>Heurística, sin estudio directo.</b> Lo marcado como «heurística»: brazos y peso muerto o banca, sumo y barra hexagonal, el margen de ±4 % para decir «largo» o «corto», el ajuste de hasta 10° del análisis y el recorrido estimado en banca.</p></details>`;
+
 // Compara tus segmentos con los de una persona media de tu altura y saca puntos fuertes y débiles por ejercicio
 function profileAnalysis(p) {
   if (!p || !p.custom) return '';
@@ -811,15 +821,15 @@ function profileAnalysis(p) {
   if (crur != null) rows.push(['Pierna (tibia) respecto al muslo', crur, cls(crur) === 'largo' ? 'larga' : cls(crur) === 'corto' ? 'corta' : 'normal']);
   // Puntos fuertes (+) y débiles (−) por ejercicio
   const L = { squat: [], deadlift: [], bench: [], other: [] }, add = (ex, s, t) => L[ex].push([s, t]);
-  if (fem != null && fem > T) { add('squat', -1, 'Tu muslo largo te obliga a inclinar más el tronco: más trabajo de espalda baja y glúteo, y más difícil ir vertical.'); add('deadlift', -1, 'En el convencional sales con la cadera alta y la espalda más tumbada. El sumo acorta esa palanca.'); }
-  if (fem != null && fem < -T) { add('squat', 1, 'Muslo corto respecto al tronco: puedes bajar muy vertical y con mucha profundidad. Es una estructura muy buena para la sentadilla.'); }
-  if (crur != null && crur > T) add('squat', 1, 'Tibia larga: las rodillas avanzan con facilidad, lo que te ayuda a quedarte vertical.');
-  if (crur != null && crur < -T) add('squat', -1, 'Tibia corta respecto al muslo: necesitas buena movilidad de tobillo. Unas zapatillas con tacón te ayudan.');
-  if (arm != null && arm > T) { add('deadlift', 1, 'Brazos largos: la barra queda más alta respecto a tu cuerpo, empiezas con menos recorrido y la espalda más vertical. Muy buena estructura para el peso muerto.'); add('bench', -1, 'Brazos largos: la barra recorre más camino. Un agarre algo más abierto y un buen arco reducen el recorrido.'); add('other', -1, 'Press militar y fondos: más recorrido que la media, cuestan más.'); }
-  if (arm != null && arm < -T) { add('bench', 1, 'Brazos cortos: poco recorrido en el press de banca. Es de los ejercicios donde más ventaja tienes.'); add('deadlift', -1, 'Brazos cortos: tienes que bajar más la cadera o tumbar más la espalda para llegar a la barra. Prueba el sumo o la barra hexagonal.'); add('other', 1, 'Press militar y fondos: recorrido corto, suelen ir bien.'); }
-  if (torso != null && torso > T) { add('squat', 1, 'Tronco largo: te ayuda a mantener el pecho alto en la sentadilla.'); add('deadlift', -1, 'Tronco largo: la palanca sobre la espalda es mayor en el peso muerto. Cuida la posición de la espalda.'); }
-  if (torso != null && torso < -T) add('squat', -1, 'Tronco corto: tenderás a inclinarte más en la sentadilla. La barra alta y el tacón te ayudan.');
-  if (leg != null && leg > T && !(fem != null && fem > T)) add('squat', -1, 'Piernas largas: más recorrido en la sentadilla y el peso muerto.');
+  if (fem != null && fem > T) { add('squat', -1, 'Muslo largo: por geometría, suele hacer falta inclinar más el tronco, con más trabajo de cadera y espalda baja. Los estudios no lo confirman del todo (ver «En qué se basa»).'); add('deadlift', -1, 'Según la geometría, en el convencional saldrías con la cadera alta y la espalda más tumbada. Muchos entrenadores recomiendan probar el sumo (heurística, sin estudio directo).'); }
+  if (fem != null && fem < -T) { add('squat', 1, 'Muslo corto respecto al tronco: por geometría, suele permitir bajar más vertical.'); }
+  if (crur != null && crur > T) add('squat', 1, 'Tibia larga: por geometría, las rodillas avanzan más con el mismo tobillo, lo que suele ayudar a ir vertical.');
+  if (crur != null && crur < -T) add('squat', -1, 'Tibia corta respecto al muslo: la movilidad de tobillo te importa más (ir más vertical se asocia a mejor tobillo). Un tacón o una postura algo más abierta pueden ayudar.');
+  if (arm != null && arm > T) { add('deadlift', 1, 'Brazos largos: por geometría, llegas a la barra con la cadera más alta y la espalda más vertical, y el recorrido es menor (heurística, sin estudio directo).'); add('bench', -1, 'Brazos largos: por geometría, la barra recorre más camino. Un agarre algo más abierto y algo de arco lo acortan (heurística).'); add('other', -1, 'Press militar y fondos: por geometría, más recorrido que la media (heurística).'); }
+  if (arm != null && arm < -T) { add('bench', 1, 'Brazos cortos: por geometría, menos recorrido en el press de banca (heurística).'); add('deadlift', -1, 'Brazos cortos: por geometría, para llegar a la barra hay que bajar más la cadera o tumbar más la espalda. El sumo o la barra hexagonal pueden ayudarte (heurística).'); add('other', 1, 'Press militar y fondos: por geometría, menos recorrido (heurística).'); }
+  if (torso != null && torso > T) { add('squat', 1, 'Tronco largo: por geometría, suele ayudar a mantener el pecho alto en la sentadilla.'); add('deadlift', -1, 'Tronco largo: por geometría, la palanca sobre la espalda es mayor en el peso muerto (heurística).'); }
+  if (torso != null && torso < -T) add('squat', -1, 'Tronco corto: por geometría, tenderás a inclinarte más en la sentadilla.');
+  if (leg != null && leg > T && !(fem != null && fem > T)) add('squat', -1, 'Piernas largas: más recorrido en la sentadilla y el peso muerto. Una postura más abierta puede ayudar.');
   if (leg != null && leg < -T) add('squat', 1, 'Piernas cortas: menos recorrido en la sentadilla.');
   // Cifras del modelo de palancas
   const avg = { H: p.H }; for (const [k] of PROF_FIELDS) avg[k] = RATIO[k] * p.H;
@@ -827,13 +837,14 @@ function profileAnalysis(p) {
   const romB = Math.round((p.upper + p.fore) * .62), romA = Math.round((avg.upper + avg.fore) * .62);
   const names = { squat: 'Sentadilla', deadlift: 'Peso muerto', bench: 'Press de banca', other: 'Otros ejercicios' };
   const nums = { squat: `Inclinación del tronco al paralelo: ${Math.round(sq)}° (media ${Math.round(sqA)}°)`, deadlift: `Espalda al despegar: ${Math.round(dl.back)}° sobre la horizontal (media ${Math.round(dlA.back)}°)`, bench: `Recorrido de la barra: unos ${romB} cm (media ${romA} cm)`, other: '' };
-  const verdict = ex => { const s = L[ex].reduce((a, [v]) => a + v, 0); return s > 0 ? '<b class="pa-good">Te favorece</b>' : s < 0 ? '<b class="pa-bad">Te cuesta más</b>' : '<b class="pa-mid">Neutro</b>'; };
+  const verdict = ex => { const s = L[ex].reduce((a, [v]) => a + v, 0); return s > 0 ? '<b class="pa-good">Tiende a favorecerte</b>' : s < 0 ? '<b class="pa-bad">Tiende a costarte más</b>' : '<b class="pa-mid">Neutro</b>'; };
   let h = `<h4>Qué dicen tus medidas</h4><div class="pa-rows">${rows.map(([n, r, w]) => `<div><span>${n}</span><b>${w}</b><small>${pctTxt(r)} que la media</small></div>`).join('')}</div>`;
   for (const ex of ['squat', 'deadlift', 'bench', 'other']) {
     if (!L[ex].length && ex === 'other') continue;
     h += `<div class="pa-ex"><div class="pa-h"><span>${names[ex]}</span>${verdict(ex)}</div>${nums[ex] ? `<small>${nums[ex]}</small>` : ''}<ul>${L[ex].length ? L[ex].map(([s, t]) => `<li class="${s > 0 ? 'up' : 'down'}">${esc(t)}</li>`).join('') : '<li>Tus proporciones aquí están en la media.</li>'}</ul></div>`;
   }
   h += `<p class="pa-note">Son tendencias generales: la técnica, la movilidad y la fuerza pesan más que las palancas. Rellena los segmentos que te falten para un análisis más completo.</p>`;
+  h += SOURCES_HTML;
   return h;
 }
 
