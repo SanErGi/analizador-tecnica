@@ -353,7 +353,7 @@ body{padding-bottom:84px}
   <button data-v="historial"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Historial</button>
   <button data-v="cuerpo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 9h14M12 9v6m0 0-4 7m4-7 4 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Mi cuerpo</button>
 </nav>
-<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 14-dic, 21:45</div></footer>
+<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 15-dic, 09:10</div></footer>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
@@ -457,11 +457,21 @@ function features(lm, w, h) {
     shSpan: Math.abs(shL.x - shR.x) / (Math.abs((shL.y + shR.y) / 2 - (hipL.y + hipR.y) / 2) || 1),  // >0: rodilla por delante de la punta del pie
     hand2: (angle(p(13), p(15), { x: (p(17).x + p(19).x) / 2, y: (p(17).y + p(19).y) / 2 }) + angle(p(14), p(16), { x: (p(18).x + p(20).x) / 2, y: (p(18).y + p(20).y) / 2 })) / 2,
     handA: angle(P.el, P.wr, hand), hS, arm3: angle(P.hip, P.sh, P.el), elAlong: along(P.el), wrAlong: along(P.wr), wrOverEl: ((P.wr.x - P.el.x) * ux + (P.wr.y - P.el.y) * uy) / torso,
-    shY: P.sh.y, wrY: P.wr.y, torsoPx: torso,                // en píxeles, para la velocidad de la barra
+    shY: P.sh.y, wrY: P.wr.y, torsoPx: torso,
+    ...benchViewFeats(shL, shR, hipL, hipR, p(0)),                // en píxeles, para la velocidad de la barra
     hipY: P.hip.y / torso,                               // altura de la cadera en unidades de tronco
     wristToShoulder: Math.hypot(P.wr.x - P.sh.x, P.wr.y - P.sh.y) / torso,
   };
   return f;
+}
+// Para saber desde dónde se grabó la banca: largo del tronco respecto a la anchura de hombros (tw)
+// y la nariz respecto a los hombros, hacia la cabeza (nu). Calibrado con MBP: detrás tw≈0,5–0,8 y nu<0;
+// desde arriba tw≈1,4–1,9 y nu≈0,3–0,6; de perfil tw>1,8.
+function benchViewFeats(sL, sR, hL, hR, n) {
+  const sm = { x: (sL.x + sR.x) / 2, y: (sL.y + sR.y) / 2 }, hm = { x: (hL.x + hR.x) / 2, y: (hL.y + hR.y) / 2 };
+  const sw = Math.hypot(sL.x - sR.x, sL.y - sR.y) || 1, tor = Math.hypot(sm.x - hm.x, sm.y - hm.y) || 1;
+  const ux = (sm.x - hm.x) / tor, uy = (sm.y - hm.y) / tor;
+  return { tw: tor / sw, nu: ((n.x - sm.x) * ux + (n.y - sm.y) * uy) / sw };
 }
 function relArm(P, facing) {
   const arm = Math.atan2((P.el.x - P.sh.x) * facing, P.el.y - P.sh.y);          // 0 = brazo colgando vertical
@@ -597,6 +607,12 @@ const BENCH_REAR = {
   wrist: { f: ['handB', 'handMed', 'handT', 'abdB'], mu: [167.6817, 168.4431, 168.968, 89.6934], sd: [6.4008, 4.5903, 6.1992, 17.5736], w: [-0.2381, -0.3639, 0.2279, -0.5615, 0.2242], thr: 0.8776 },
   scap: { f: ['elbT', 'spanD', 'spanT', 'tiltMax'], mu: [172.0527, 0.4731, 2.0774, 0.1925], sd: [5.0872, 4.492, 4.4748, 0.2606], w: [0.9482, 0.5285, 0.4917, 0.4023, -0.75], thr: 0.1153 },
 };
+// Vista desde arriba (cámara encima del banco). Calibrado con MBP top_view (1.444 clips, validación cruzada por persona, ≈8 % de falsas alarmas):
+// codos abiertos 55 % detectados, muñecas 25 %. Inclinación de la barra (14 %) y escápulas (10 %) no se distinguen bien desde aquí: no se evalúan.
+const BENCH_TOP = {
+  flare: { f: ['abdMed', 'abdB', 'abdMax', 'elbB'], mu: [67.3217, 61.5285, 87.2404, 89.2225], sd: [14.5853, 17.692, 13.598, 38.2175], w: [1.3076, -0.0045, 0.6915, -0.7171, -0.2668], thr: 0.7243 },
+  wrist: { f: ['elbB', 'elbT', 'abdB', 'handB', 'handMed'], mu: [91.1879, 146.7877, 52.1088, 146.2685, 146.9985], sd: [35.7281, 21.4914, 16.4646, 21.8187, 17.4593], w: [0.1433, -0.4451, -0.2639, 0.3634, -0.1126, 0.2445], thr: 0.8188 },
+};
 function benchRearFeats(F, start, end) {
   const md = a => { a = a.filter(Number.isFinite).sort((p, q) => p - q); return a[a.length >> 1]; };
   let b = start, t = start; for (let i = start; i <= end; i++) { if (F.elbow2[i] < F.elbow2[b]) b = i; if (F.elbow2[i] > F.elbow2[t]) t = i; }
@@ -688,13 +704,15 @@ const RULES = {
     if (F.frontalShare > 0.5) {
       // Vista desde detrás. Umbrales calibrados con el dataset MBP (≈5% de falsas alarmas en repeticiones correctas).
       const top = Math.max(F.elbow2[start], F.elbow2[end]);
-      if (top < 150) out.push(issue('lockout', 1, 'No extiendes los brazos arriba', 'Termina cada repetición con los brazos estirados del todo, con la barra encima de los hombros.', F.elbow2[start] < F.elbow2[end] ? start : end));
+      // Desde arriba los brazos apuntan a la cámara y parecen doblados aunque estén estirados: no se evalúa
+      if (top < 150 && F.benchView !== 'top') out.push(issue('lockout', 1, 'No extiendes los brazos arriba', 'Termina cada repetición con los brazos estirados del todo, con la barra encima de los hombros.', F.elbow2[start] < F.elbow2[end] ? start : end));
       const br = benchRearFeats(F, start, end), X = br.x, tm = X.tiltSigned;
+      const BM = F.benchView === 'top' ? BENCH_TOP : BENCH_REAR;
       if (Object.values(X).every(Number.isFinite)) {
-        if (lin(BENCH_REAR.tilt, X) > BENCH_REAR.tilt.thr) out.push(issue('tilt', 1, 'La barra va inclinada', `Un lado de la barra baja más que el otro (lo verás en el dibujo). Agarra la barra a la misma distancia del centro (usa las marcas) y empuja con los dos brazos por igual.`, turn, F.prof ? `Un lado llega a quedar ${cmTxt(X.tiltMax * F.prof.shoulders)} más bajo que el otro.` : null));
-        if (lin(BENCH_REAR.flare, X) > BENCH_REAR.flare.thr) out.push(issue('flare', 1, 'Abres demasiado los codos', 'Al bajar, los codos deben quedar a unos 45-70° del cuerpo, no en cruz. Mete un poco los codos y baja la barra hacia la parte baja del pecho.', br.b));
-        if (lin(BENCH_REAR.wrist, X) > BENCH_REAR.wrist.thr) out.push(issue('wrist', 1, 'Parece que doblas las muñecas hacia atrás', 'Coloca la barra en la base de la palma, sobre el antebrazo, con la muñeca recta.', br.b));
-        if (lin(BENCH_REAR.scap, X) > BENCH_REAR.scap.thr) out.push(issue('scap', 1, 'Parece que despegas los hombros del banco arriba', 'Mantén las escápulas juntas y hacia abajo durante toda la repetición. Arriba, termina con los brazos estirados pero sin «empujar» los hombros hacia la barra.', br.t));
+        if (BM.tilt && lin(BM.tilt, X) > BM.tilt.thr) out.push(issue('tilt', 1, 'La barra va inclinada', `Un lado de la barra baja más que el otro (lo verás en el dibujo). Agarra la barra a la misma distancia del centro (usa las marcas) y empuja con los dos brazos por igual.`, turn, F.prof ? `Un lado llega a quedar ${cmTxt(X.tiltMax * F.prof.shoulders)} más bajo que el otro.` : null));
+        if (BM.flare && lin(BM.flare, X) > BM.flare.thr) out.push(issue('flare', 1, 'Abres demasiado los codos', 'Al bajar, los codos deben quedar a unos 45-70° del cuerpo, no en cruz. Mete un poco los codos y baja la barra hacia la parte baja del pecho.', br.b));
+        if (BM.wrist && lin(BM.wrist, X) > BM.wrist.thr) out.push(issue('wrist', 1, 'Parece que doblas las muñecas hacia atrás', 'Coloca la barra en la base de la palma, sobre el antebrazo, con la muñeca recta.', br.b));
+        if (BM.scap && lin(BM.scap, X) > BM.scap.thr) out.push(issue('scap', 1, 'Parece que despegas los hombros del banco arriba', 'Mantén las escápulas juntas y hacia abajo durante toda la repetición. Arriba, termina con los brazos estirados pero sin «empujar» los hombros hacia la barra.', br.t));
       }
       if (F.t[turn] - F.t[start] < 0.45) out.push(issue('tempo', 1, 'Bajas muy deprisa', 'Baja la barra en un segundo o más y sin rebotar en el pecho.', start));
       return out;
@@ -749,7 +767,7 @@ function analyze(exKey, frames, prof, opts = {}) {
     result.warnings.push('No se ve bien a la persona en buena parte del vídeo. Asegúrate de que el cuerpo entero entra en el encuadre y hay buena luz.');
     if (valid.length < 8) return result;
   }
-  const keys = ['knee', 'hip', 'elbow', 'trunk', 'upperArm', 'hipBelowKnee', 'heelUp', 'wristOverHead', 'wristOverShoulder', 'barFromFoot', 'kneeRatio', 'hipY', 'wristToShoulder', 'kneeOverToe', 'barTilt', 'armAbd', 'elbow2', 'handA', 'hS', 'arm3', 'elAlong', 'wrAlong', 'wrOverEl', 'hand2', 'shSpan', 'shY', 'wrY', 'torsoPx'];
+  const keys = ['knee', 'hip', 'elbow', 'trunk', 'upperArm', 'hipBelowKnee', 'heelUp', 'wristOverHead', 'wristOverShoulder', 'barFromFoot', 'kneeRatio', 'hipY', 'wristToShoulder', 'kneeOverToe', 'barTilt', 'armAbd', 'elbow2', 'handA', 'hS', 'arm3', 'elAlong', 'wrAlong', 'wrOverEl', 'hand2', 'shSpan', 'shY', 'wrY', 'torsoPx', 'tw', 'nu'];
   const F = { t: frames.map(fr => fr.t), prof: prof || null };
   for (const k of keys) F[k] = smooth(frames.map(fr => (ok(fr) ? fr.f[k] : NaN)), 5);
   F.frontalShare = valid.filter(fr => fr.f.frontal).length / valid.length;
@@ -768,7 +786,13 @@ function analyze(exKey, frames, prof, opts = {}) {
       ? 'Grabado en diagonal: mido los ángulos con la estimación 3D. Es menos preciso que grabar de perfil: tómalo como orientativo.'
       : 'Grabado de frente o de espaldas: mido los ángulos con la estimación 3D, que desde aquí falla más con la inclinación del tronco y la posición de la barra. Si puedes, graba de perfil o en diagonal.' + (exKey === 'squat' ? ' Las rodillas hacia dentro sí se ven bien desde aquí.' : ''));
     if (!A.measured) result.warnings.push('No he visto ningún momento de pie del todo para saber dónde está la vertical; supongo que el móvil estaba recto.');
-  } else if (exKey === 'bench' && result.view === 'diag') result.warnings.push('En el press de banca el análisis está preparado para vídeos de perfil o desde detrás de la cabeza. En diagonal puede fallar más.');
+  }
+  if (exKey === 'bench') {
+    const tw = pct(valid.map(fr => fr.f.tw), 0.5), nu = pct(valid.map(fr => fr.f.nu), 0.5);
+    const bv = opts.benchView || (!Number.isFinite(tw) ? (result.frontal ? 'rear' : 'side') : tw < 1.1 ? (nu > 0.35 ? 'feet' : 'rear') : tw < 1.95 ? 'top' : 'side');
+    F.benchView = result.benchView = bv; F.frontalShare = bv === 'side' ? 0 : 1; result.frontal = bv !== 'side';
+    if (bv === 'feet') result.warnings.push('Grabado desde los pies: uso lo calibrado para la vista desde detrás de la cabeza, porque se parecen, pero no lo he podido comprobar con vídeos de este ángulo. Tómalo como orientativo.');
+  }
   result.series = F[ex.signal];
   // La serie puede empezar arriba o abajo (p. ej. peso muerto desde el suelo o desde de pie):
   // el «reposo» es el extremo más cercano al principio del vídeo.
@@ -797,15 +821,24 @@ function analyze(exKey, frames, prof, opts = {}) {
   result.issues = Object.values(byCode).sort((a, b) => b.sev - a.sev || b.count - a.count);
   result.score = Math.round(result.reps.reduce((s, r) => s + r.score, 0) / result.reps.length);
   result.vel = barVelocity(exKey, F, result.reps, prof, result.frontal);
+  const v = exKey === 'bench' ? result.benchView : result.view, U = UNSEEN[exKey] && UNSEEN[exKey][v];
+  if (U) result.warnings.push('Desde este ángulo no puedo comprobar ' + U + '.');
   return result;
 }
+
+// Lo que no se puede medir (o solo de forma aproximada) desde cada ángulo
+const UNSEEN = {
+  squat: { side: 'si las rodillas se van hacia dentro (para eso, graba de frente)', diag: 'si las rodillas se van hacia dentro (para eso, graba de frente)', front: 'la inclinación del tronco ni los talones (para eso, graba de perfil o en diagonal)' },
+  deadlift: { front: 'bien si la barra se aleja del cuerpo ni la posición de la espalda: lo estimo en 3D, pero de frente es poco fiable (mejor de perfil o en diagonal)' },
+  bench: { side: 'si la barra va inclinada ni las escápulas (para eso, graba desde detrás de la cabeza)', rear: 'si la barra llega al pecho ni el arco de la espalda (para eso, graba de perfil)', feet: 'si la barra llega al pecho ni el arco de la espalda (para eso, graba de perfil)', top: 'si la barra va inclinada, las escápulas, si la barra llega al pecho ni si estiras del todo los brazos (para eso, graba de perfil o desde detrás de la cabeza)' },
+};
 
 // ---------- Velocidad de la barra ----------
 // Velocidad mínima con la que se completa la última repetición posible (m/s), de la literatura de entrenamiento por velocidad
 const MVT = { squat: 0.30, bench: 0.17, deadlift: 0.15 };
 function barVelocity(exKey, F, reps, prof, frontal) {
   if (!(exKey in MVT)) return null;
-  if (exKey === 'bench' && frontal) return { note: 'Para medir la velocidad de la barra en el press de banca graba de perfil: desde detrás no se ve cuánto sube.' };
+  if (exKey === 'bench' && frontal) return { note: 'Para medir la velocidad de la barra en el press de banca graba de perfil: desde detrás o desde arriba no se ve cuánto sube.' };
   const y = exKey === 'squat' ? F.shY : F.wrY;   // sentadilla: hombros (la barra va en la espalda); resto: muñecas
   const torsoM = ((prof && prof.torso) || 0.288 * ((prof && prof.H) || 175)) / 100;
   const tPx = pct(F.torsoPx, 0.75);
@@ -1069,9 +1102,9 @@ function profileAnalysis(p) {
 
 // ---------- Guía para grabar ----------
 const GUIDE = {
-  squat: ['De perfil: el móvil mirando a tu costado, no en diagonal.', 'A 2 o 3 metros y a la altura de la cadera.', 'Que se te vea entero, de la cabeza a los pies, también en el fondo.', 'Móvil apoyado y quieto (trípode, banco o una botella).', 'Buena luz y nadie cruzando por delante.', 'Para revisar las rodillas, graba otra serie de frente.'],
-  deadlift: ['De perfil: el móvil mirando a tu costado, no en diagonal.', 'A 2 o 3 metros y a la altura de la cadera.', 'Que se vean la cabeza, los pies y la barra con los discos.', 'Mejor con el móvil en horizontal.', 'Móvil apoyado y quieto, con buena luz.'],
-  bench: ['Desde detrás de tu cabeza: el móvil en el suelo, a 1 o 2 metros, mirando hacia tus pies.', 'O de perfil, a la altura del banco, si el soporte no tapa la barra.', 'Que se vean los dos brazos y la barra entera.', 'Móvil apoyado y quieto, con buena luz.'],
+  squat: ['Mejor de perfil o en diagonal (a unos 45°). De frente se ven bien las rodillas, pero no la inclinación del tronco.', 'A 2 o 3 metros y a la altura de la cadera.', 'Que se te vea entero, de la cabeza a los pies, también en el fondo.', 'Móvil apoyado y quieto (trípode, banco o una botella).', 'Buena luz y nadie cruzando por delante.', 'Para revisar las rodillas, graba otra serie de frente.'],
+  deadlift: ['Mejor de perfil o en diagonal (a unos 45°). De frente el análisis es poco fiable.', 'A 2 o 3 metros y a la altura de la cadera.', 'Que se vean la cabeza, los pies y la barra con los discos.', 'Mejor con el móvil en horizontal.', 'Móvil apoyado y quieto, con buena luz.'],
+  bench: ['Desde detrás de tu cabeza: el móvil en el suelo, a 1 o 2 metros, mirando hacia tus pies. Es el ángulo que más fallos ve.', 'O de perfil, a la altura del banco, si el soporte no tapa la barra. O desde arriba (sobre todo para ver los codos).', 'Que se vean los dos brazos y la barra entera.', 'Móvil apoyado y quieto, con buena luz.'],
 };
 function guideSVG(k) {
   const fig = '#e8f0f8', acc = '#ff7a1a', sky = '#4fb3e8', dim = '#5d7894';
@@ -1642,7 +1675,7 @@ function renderResults() {
   $('score').style.setProperty('--c', s == null ? '#5a6b80' : hexFor(okShare < 0.75 ? Math.min(s, 84) : s));
   $('vTitle').textContent = s == null ? 'No he podido evaluar la serie' : s >= 85 && okShare >= 0.75 ? `Buena técnica en ${ex === 'squat' ? 'la' : 'el'} ${e.name.toLowerCase()}` : s >= 65 ? `${e.name}: bien, con cosas que mejorar` : `${e.name}: conviene revisar la técnica`;
   $('vSub').textContent = s == null ? 'Revisa los avisos de arriba y prueba con otro vídeo.' :
-    `${r.reps.length} ${r.reps.length === 1 ? 'repetición' : 'repeticiones'} · ${r.reps.filter(x => x.score >= 85).length} ${r.reps.filter(x => x.score >= 85).length === 1 ? 'correcta' : 'correctas'} · ` + (ex === 'bench' && r.frontal ? 'vista desde detrás' : r.use3d ? `grabado ${r.view === 'diag' ? 'en diagonal' : 'de frente o de espaldas'}, medido en 3D` : `vista ${r.frontal ? 'frontal' : 'de perfil'}, lado ${frames.find(x => x.f)?.f.side ?? ''}`);
+    `${r.reps.length} ${r.reps.length === 1 ? 'repetición' : 'repeticiones'} · ${r.reps.filter(x => x.score >= 85).length} ${r.reps.filter(x => x.score >= 85).length === 1 ? 'correcta' : 'correctas'} · ` + (ex === 'bench' && r.frontal ? ({ rear: 'vista desde detrás de la cabeza', top: 'vista desde arriba', feet: 'vista desde los pies' }[r.benchView] || 'vista desde detrás') : r.use3d ? `grabado ${r.view === 'diag' ? 'en diagonal' : 'de frente o de espaldas'}, medido en 3D` : `vista ${r.frontal ? 'frontal' : 'de perfil'}, lado ${frames.find(x => x.f)?.f.side ?? ''}`);
   $('fixes').innerHTML = !r.reps.length ? '<p class="good">Sin repeticiones que evaluar.</p>' : r.issues.length ?
     r.issues.map(x => { const fig = stickFor(x); return `<div class="fix${fig ? ' has-fig' : ''}"><div class="dot s${x.sev}"></div><div><b>${esc(x.title)}</b><span>${esc(x.tip)}</span>${x.meas ? `<span class="meas">${esc(x.meas)}</span>` : ''}<small>${x.sev === 2 ? 'Importante' : 'Leve'} · en ${x.count === r.reps.length ? 'todas las repeticiones' : 'la repetición ' + x.reps.join(', ')}</small></div>${fig}</div>`; }).join('') :
     '<p class="good">No he visto errores en lo que puedo medir: profundidad, ángulos, trayectoria y ritmo. ¡Buen trabajo!</p>';
