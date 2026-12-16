@@ -353,7 +353,7 @@ body{padding-bottom:84px}
   <button data-v="historial"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Historial</button>
   <button data-v="cuerpo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 9h14M12 9v6m0 0-4 7m4-7 4 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Mi cuerpo</button>
 </nav>
-<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 15-dic, 09:10</div></footer>
+<footer><div class="wrap">Detección de postura con MediaPipe Pose. Nada de lo que subes sale de tu dispositivo. · Versión 16-dic, 06:30</div></footer>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
@@ -535,6 +535,55 @@ function features3(w, side, A) {
     hipY: -dot3(v3(mH, mid3(w[27], w[28])), up) / torso,
     kneeRatio: hz(v3(w[25], w[26])) / (hz(v3(w[27], w[28])) || 1e-9),
   };
+}
+
+// ---------- Limpieza de los puntos ----------
+// 1) Articulaciones tapadas: si un punto tiene poca confianza durante un hueco corto, se rellena interpolando
+//    entre el último y el siguiente fotograma bueno (en vez de tirar el fotograma entero).
+// 2) Filtro One Euro (Casiez y cols., 2012): suaviza mucho cuando el punto va despacio (quita el temblor)
+//    y poco cuando va rápido (no retrasa el movimiento).
+const CLEAN = { vis: 0.5, gap: 0.6, minCutoff: 1.5, beta: 0.3, dCutoff: 1.0 };
+// Medido con los datos de prueba: rellenar huecos ayuda un poco; el filtro One Euro en el análisis empeoraba
+// (los modelos están calibrados con la media móvil de 5 fotogramas y el filtro recortaba repeticiones cortas).
+// Por eso el análisis solo rellena huecos y el One Euro se usa para dibujar el esqueleto sin temblores.
+const FILL_ONLY = { ...CLEAN, minCutoff: 1e6 };
+function oneEuro(ts, xs, o = CLEAN) {
+  const out = xs.slice(), al = (c, dt) => { const r = 2 * Math.PI * c * dt; return r / (r + 1); };
+  let px = null, pdx = 0, pt = null;
+  for (let i = 0; i < xs.length; i++) {
+    const x = xs[i]; if (!Number.isFinite(x)) { px = null; continue; }
+    if (px == null) { px = x; pdx = 0; pt = ts[i]; out[i] = x; continue; }
+    const dt = Math.max(1e-3, ts[i] - pt), dx = (x - px) / dt;
+    pdx = pdx + al(o.dCutoff, dt) * (dx - pdx);
+    const c = o.minCutoff + o.beta * Math.abs(pdx);
+    px = px + al(c, dt) * (x - px); pt = ts[i]; out[i] = px;
+  }
+  return out;
+}
+function cleanFrames(frames, w, h, o = CLEAN) {
+  const n = frames.length; if (!n || !w || !h) return frames;
+  const ts = frames.map(fr => fr.t), out = frames.map(fr => ({ ...fr }));
+  const lms = frames.map(fr => fr.lm ? fr.lm.map(p => ({ ...p })) : null);
+  if (lms.filter(Boolean).length < 3) return frames;
+  for (let j = 0; j < 33; j++) {
+    const good = i => lms[i] && (lms[i][j].visibility ?? 1) >= o.vis;
+    const xs = new Array(n).fill(NaN), ys = new Array(n).fill(NaN);
+    for (let i = 0; i < n; i++) if (good(i)) { xs[i] = lms[i][j].x; ys[i] = lms[i][j].y; }
+    // Huecos cortos: interpolación lineal
+    let last = -1;
+    for (let i = 0; i < n; i++) {
+      if (!Number.isFinite(xs[i])) continue;
+      if (last >= 0 && i - last > 1 && ts[i] - ts[last] <= o.gap)
+        for (let k = last + 1; k < i; k++) { const a = (ts[k] - ts[last]) / (ts[i] - ts[last]); xs[k] = xs[last] + a * (xs[i] - xs[last]); ys[k] = ys[last] + a * (ys[i] - ys[last]);
+          if (!lms[k]) lms[k] = lms[i].map(p => ({ ...p, visibility: 0 }));
+          lms[k][j].filled = true; }
+      last = i;
+    }
+    const fx = oneEuro(ts, xs, o), fy = oneEuro(ts, ys, o);
+    for (let i = 0; i < n; i++) if (lms[i] && Number.isFinite(fx[i])) { const q = lms[i][j]; q.x = fx[i]; q.y = fy[i]; if (q.filled) q.visibility = Math.max(q.visibility ?? 0, o.vis); }
+  }
+  for (let i = 0; i < n; i++) { out[i].lm = lms[i]; out[i].f = lms[i] ? features(lms[i], w, h) : null; out[i].raw = frames[i].lm; }
+  return out;
 }
 
 // Rellena huecos e iguala la señal con una media móvil
@@ -759,6 +808,7 @@ const RULES = {
 // frames: [{t, f}] con f = features() o null
 function analyze(exKey, frames, prof, opts = {}) {
   const ex = EXERCISES[exKey];
+  if (opts.w && opts.h && opts.clean !== false) frames = cleanFrames(frames, opts.w, opts.h, opts.cleanOpts || FILL_ONLY);
   const vk = ex.vis || 'vis', VIS = 0.4;
   const ok = fr => fr.f && fr.f[vk] > VIS;
   const valid = frames.filter(ok);
@@ -1355,7 +1405,10 @@ $('go').addEventListener('click', async () => {
 });
 
 function runAnalysis() {
-  result = analyze(ex, frames, profile());
+  const W = video.videoWidth, H = video.videoHeight;
+  result = analyze(ex, frames, profile(), { w: W, h: H });
+  // Esqueleto para dibujar: huecos rellenos y filtro One Euro, sin temblores
+  try { const disp = cleanFrames(frames, W, H, CLEAN); frames.forEach((fr, i) => { fr.lmShow = disp[i].lm; }); } catch (e) { console.warn(e); }
   if (result.reps.length) result.warnings.push(...recordingWarnings());
   renderProfile();
   setStatus(result.reps.length ? `Hecho: ${result.reps.length} ${result.reps.length === 1 ? 'repetición analizada' : 'repeticiones analizadas'}.` : 'Análisis terminado.');
@@ -1392,7 +1445,7 @@ function draw() {
   const rep = result ? result.reps.find(r => t >= r.t0 - 0.05 && t <= r.t1 + 0.05) : null;
   const iss = rep ? rep.issues.filter(x => Math.abs(x.t - t) < 0.35) : [];
   $('live').textContent = busy ? 'Analizando…' : rep ? `Repetición ${result.reps.indexOf(rep) + 1} · ${rep.score}/100${iss.length ? ' · ' + iss[0].title : ''}` : '';
-  if (i >= 0 && frames[i].lm) skeleton(frames[i].lm, frames[i].f, iss.some(x => x.sev === 2) ? '#e5484d' : iss.length ? '#ff7a1a' : '#4fb3e8', false);
+  if (i >= 0 && frames[i].lm) skeleton(frames[i].lmShow || frames[i].lm, frames[i].f, iss.some(x => x.sev === 2) ? '#e5484d' : iss.length ? '#ff7a1a' : '#4fb3e8', false);
   if (chartCursor) chartCursor(t);
 }
 
